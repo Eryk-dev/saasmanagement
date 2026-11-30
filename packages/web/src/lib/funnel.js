@@ -1,3 +1,4 @@
+import { isTrialLead } from "../../../api/src/shared/plan-cycles.js";
 import { followupContacts, followupDayOf, firstFollowupDay, dayStartIso, followupDueDay, followupNextContact, localDayStart, FOLLOWUP_STEPS } from "./followup.js";
 // Semântica de estágios no SPA — espelho de packages/api/src/crm/stages.js.
 // O funil de cada produto é dado (product.funnel[{stage, kind, cadence, ...}]);
@@ -93,6 +94,8 @@ export const isWonLead = (saasCfg, lead) => {
   const sold = extraDeal ? !!lead?.wonAt : !!lead?.customerId;
   return sold || isWonStage(saasCfg, lead?.stage) || isPostSaleStage(saasCfg, lead?.stage);
 };
+// A venda que conta (espelho do isSoldLead da API): o ganho menos o teste grátis.
+export const isSoldLead = (saasCfg, lead) => isWonLead(saasCfg, lead) && !isTrialLead(lead);
 export const wonAtOf = (lead) => lead?.wonAt || lead?.stageSince || "";
 // O registro de venda que o lead carrega, sem olhar a etapa (espelho do
 // hasSaleRecord da API, crm/sale-cancel.js). Card perdido com esse registro

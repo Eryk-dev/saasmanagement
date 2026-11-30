@@ -12,13 +12,6 @@ export { CLOSED_PLAN_TITLE, CYCLE_LABEL, CYCLE_MONTHS, CYCLE_SHORT, CYCLE_TITLE,
 // vendido pelo produto do catálogo que tem `trial` (Lever Price · Teste grátis).
 export { TRIAL_PLAN, CLOSED_PLAN_DAYS, isTrialPlan, trialEndsAt };
 export const TRIAL_DAYS = CLOSED_PLAN_DAYS[TRIAL_PLAN] || 15;
-// Venda que é teste grátis: TODOS os itens fechados como "teste" (espelho do
-// isTrialDeal de crm/won-lead.js). Um item pago no meio é venda de verdade.
-export function isTrialDeal(lead) {
-  const rows = Array.isArray(lead?.dealItems) ? lead.dealItems.filter((i) => i && (String(i.product || "").trim() || Number(i.amount) > 0)) : [];
-  const plans = rows.length > 1 ? rows.map((i) => i.planClosed) : [lead?.planClosed];
-  return plans.length > 0 && plans.every((p) => isTrialPlan(p));
-}
 
 // Modo de pagamento com que o closer FECHOU o negócio — assinalado na virada pra
 // Ganho/Integração (o momento do fechamento), junto do valor. Guardado em
@@ -148,6 +141,7 @@ export const DEAL_PRODUCTS = [
   { id: "price_escala", label: "Lever Price · Escala" },
   { id: "price_enterprise", label: "Lever Price · Enterprise" },
   { id: "price_teste", label: "Lever Price · Teste grátis" },
+  { id: "ads_teste", label: "LeverAds · Teste grátis" },
   // Serviço único (pacote de anúncios OEM cobrado uma vez): vende, mas não é
   // produto do deck — não vira apresentação.
   { id: "oem_pack", label: "Pacote de OEM avulso" },

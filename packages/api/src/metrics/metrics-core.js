@@ -20,12 +20,12 @@ import { defaultRules, gradeBasis, gradeRulesOf, icpGradesOf, isIcpGrade, leadGr
 // aqui (ou em stages.js) primeiro; o metrics-consistency.test.js roda as
 // telas sobre o mesmo dataset e quebra se alguém divergir.
 
-import { kindOf, isLoss, isNoShowStage, isWonLead, wonAtOf, TOUCH_TYPES, TERMINAL_KINDS } from "../crm/stages.js";
+import { kindOf, isLoss, isNoShowStage, isSoldLead, isWonLead, wonAtOf, TOUCH_TYPES, TERMINAL_KINDS } from "../crm/stages.js";
 import { isMentoriaLead, mentoriaFit } from "../customers/mentoria.js";
 import { isMpSale } from "../payments/mp-classify.js";
 export { isMpSale };
 
-export { isWonLead, wonAtOf }; // a régua oficial de ganho, num import só
+export { isSoldLead, isWonLead, wonAtOf }; // a régua oficial de ganho, num import só
 
 // Dinheiro de CARTÃO DE CRÉDITO que ENTROU no mês (espelho do Mercado Pago,
 // aprovados por dateApproved). É a base do custo percentual `cartao12x` da aba
@@ -273,13 +273,14 @@ export function classCounts(leads, inWin, winAt, valueOf = FULL_VALUE) {
 }
 
 // ── Fechamentos numa janela ──────────────────────────────────────────────────
-// Vendas da janela pela régua oficial: isWonLead + data do wonAtOf. Fallback
+// Vendas da janela pela régua oficial: isSoldLead (o ganho sem o teste grátis,
+// que não é venda) + data do wonAtOf. Fallback
 // pro lead legado sem carimbo nenhum: startedAt do cliente vinculado (leadId).
 // Retorna Map lead.id → momento da venda (só os que caem na janela).
 export function winsIn(product, leads, inWin, customerStartByLead) {
   const winAt = new Map();
   for (const l of leads) {
-    if (!isWonLead(product, l)) continue;
+    if (!isSoldLead(product, l)) continue;
     const at = wonAtOf(l) || customerStartByLead?.get(l.id) || "";
     if (at && inWin(at)) winAt.set(l.id, at);
   }
@@ -643,7 +644,8 @@ export function callCohortIn(leads, actsOf, inWin) {
 // soma). Exposto pra o placar listar QUAIS leads furaram (Análise de
 // Desempenho, 10/09) com a MESMA régua da contagem.
 export function callResultOf(product, l, actsOf, today = null, inWin = null) {
-  if (isWonLead(product, l)) return "won";
+  if (isSoldLead(product, l)) return "won";
+  if (isWonLead(product, l)) return "shown"; // teste grátis: a call aconteceu, a venda ainda não
   const lost = isLoss(product, l.stage);
   const w = callWitness(actsOf(l.id));
   const temp = w && (!inWin || inWin(w.at)) ? w.temperatura : "";
@@ -689,7 +691,7 @@ export const REFERRAL_RATES = { meeting: 100, closed: 500 };
 // Desfecho comissionável de UMA indicação: "closed" | "meeting" | null.
 export function referralCredit(product, lead, actsOf, today = null, inWin = null) {
   if (!isPaidReferral(lead)) return null;
-  if (isWonLead(product, lead)) return "closed";
+  if (isSoldLead(product, lead)) return "closed";
   const r = callResultOf(product, lead, actsOf, today, inWin);
   return r === "won" || r === "shown" ? "meeting" : null;
 }
@@ -712,7 +714,7 @@ export function referralsByCollector(product, leads, actsOf, inWin, { today = nu
   for (const l of pool) {
     const r = row(String(l.referralCollectedBy));
     if (inWin(l.referralAt || l.createdAt)) r.collected++;
-    if (isWonLead(product, l)) {
+    if (isSoldLead(product, l)) {
       const at = wonAtOf(l) || "";
       if (at && inWin(at)) { r.closed++; r.value = round2(r.value + rates.closed); }
       continue; // fechou: paga no lugar da reunião, na janela do fechamento

@@ -36,8 +36,8 @@ export const CLOSED_PLANS = [
   // na meta do mês em que fechou, como sempre.
   { id: "unico", label: "Serviço único", title: "Serviço único", annualFactor: 0 },
   // Teste grátis (Leo, 28/10/2026): o cliente usa a plataforma por `days`
-  // dias sem pagar e decide depois. É uma venda (entra no Ganho e nas
-  // últimas vendas), mas vale R$ 0: fator 0, sem ciclo nem meses — não nasce
+  // dias sem pagar e decide depois. Segue o fluxo do Ganho (cliente e
+  // integração), mas NÃO é venda (30/11/2026, isTrialLead): fator 0, sem ciclo nem meses — não nasce
   // assinatura nem fatura, e o pagamento fica "Não pago" até ele converter.
   // Sem `title`: não existe link de pagamento de teste grátis.
   { id: "teste", label: "15 dias", selectLabel: "Teste grátis (15 dias)", days: 15, annualFactor: 0, trial: true },
@@ -47,6 +47,15 @@ export const CLOSED_PLANS = [
 export const TRIAL_PLAN = "teste";
 export const CLOSED_PLAN_DAYS = Object.fromEntries(CLOSED_PLANS.filter((p) => p.days).map((p) => [p.id, p.days]));
 export const isTrialPlan = (planClosed) => !!CLOSED_PLANS.find((p) => p.id === planClosed)?.trial;
+// Lead em TESTE GRÁTIS: TODOS os itens fechados como teste (um pago no meio é
+// venda). Com menos de dois itens em `dealItems`, vale o plano do lead. Está
+// no Ganho e tem cliente, mas não conta como venda (30/11/2026, isSoldLead em
+// crm/stages.js); vira venda no dia em que converte (syncWonLeadDeal).
+export function isTrialLead(lead) {
+  const rows = Array.isArray(lead?.dealItems) ? lead.dealItems.filter((i) => i && (String(i.product || "").trim() || Number(i.amount) > 0)) : [];
+  const plans = rows.length > 1 ? rows.map((i) => i.planClosed) : [lead?.planClosed];
+  return plans.every((p) => isTrialPlan(p));
+}
 // Fim do teste: a partir do dia da venda (wonAt). "" quando não é teste ou
 // a data é inválida.
 export function trialEndsAt(wonAt, planClosed) {

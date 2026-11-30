@@ -5,6 +5,8 @@
 // pelo `kind`, nunca pelo nome. Funis antigos sem `kind` caem em heurística
 // por nome (fallback), então nada quebra antes das migrações rodarem.
 
+import { isTrialLead } from "../shared/plan-cycles.js";
+
 export const KINDS = [
   "novo",           // lead recém-chegado, ninguém tocou (SLA de 1º contato)
   "contato",        // SDR tentando falar (cadência de tentativas)
@@ -152,6 +154,11 @@ export function isWonLead(product, lead) {
   const sold = extraDeal ? !!lead.wonAt : !!lead.customerId;
   return sold || isWon(product, lead.stage) || isPostSaleStage(product, lead.stage);
 }
+
+// A VENDA que conta em meta, placar, remuneração e relatórios: o ganho menos o
+// teste grátis (30/11/2026). O lead em teste continua ganho para o resto
+// (cliente, integração, robôs que não abordam quem já fechou).
+export const isSoldLead = (product, lead) => isWonLead(product, lead) && !isTrialLead(lead);
 
 // Etapa que fica DEPOIS do ganho no funil (entrega, CS). Estar nela significa
 // que a venda já aconteceu, mesmo sem `customerId` — é o caso do card que o

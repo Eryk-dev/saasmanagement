@@ -311,7 +311,7 @@ export function MoveLeadModal({ lead, toStage, gate, saasCfg, onConfirm, onCance
                 <label className="kicker" style={label}>Valor do negócio</label>
                 <div className="mono" style={{ fontSize: 12.5, color: "var(--fg-2)" }}>Teste grátis · {TRIAL_DAYS} dias · sem cobrança</div>
                 <div className="mono" style={{ fontSize: 10.5, color: "var(--fg-3)", marginTop: 6 }}>
-                  entra nas vendas como “Teste grátis” e o pagamento fica “Não pago” até ele decidir; depois é só reeditar o fechamento com o plano e o valor
+                  não conta como venda e o pagamento fica “Não pago” até ele decidir; se continuar, reedite o fechamento com o plano e o valor, e a venda conta nesse dia
                 </div>
               </>
             ) : (

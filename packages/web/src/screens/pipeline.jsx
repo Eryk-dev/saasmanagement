@@ -10,7 +10,7 @@ import { leadTier } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { useData } from "../data.jsx";
 import {
-  stageKind, phaseOf, openStages, workableStages, ladderOf, isWonStage, isWonLead, wonAtOf,
+  stageKind, phaseOf, openStages, workableStages, ladderOf, isWonStage, isSoldLead, wonAtOf,
   nextTouch, nextTouchPill, lossReasonLabel, partnerLine,
 } from "../lib/funnel.js";
 import { usersByRole, userColor, displayName, currentUser, allUsers, canSeeScreen } from "../lib/users.js";
@@ -368,7 +368,7 @@ function PipelineScreen({ saasId, onJump, jumpFilter, onOpenLead }) {
           selected={selected}
           setSelected={setSelected}
           onOpenLead={onOpenLead}
-          wonLeads={saasAll.filter((l) => isWonLead(s, l))}
+          wonLeads={saasAll.filter((l) => isSoldLead(s, l))}
           showWon={phase !== "sdr"}
           onLate={() => setOnlyLate(v=>!v)}
         />
@@ -951,7 +951,7 @@ function PaceChart({ data, s, leads }) {
     : (() => {
       const local = Array.from({ length: currentDay }, () => 0);
       for (const lead of leads) {
-        if (!isWonLead(s, lead) || !String(wonAtOf(lead)).startsWith(data.month)) continue;
+        if (!isSoldLead(s, lead) || !String(wonAtOf(lead)).startsWith(data.month)) continue;
         // Dia da VENDA (wonAt), não do card: stageSince muda quando o card anda.
         const day = Number(String(wonAtOf(lead)).slice(8, 10));
         if (day >= 1 && day <= currentDay) local[day - 1] += Number(lead.amount) || 0;

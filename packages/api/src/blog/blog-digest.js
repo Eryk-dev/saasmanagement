@@ -12,7 +12,7 @@
 // - Sem travessão no texto gerado (regra de copy do Leo).
 
 import { isRealLead } from "../metrics/metrics-core.js";
-import { isWonLead } from "../crm/stages.js";
+import { isSoldLead } from "../crm/stages.js";
 import { isSalesCallSummary, dedupCallSummaries, aggregateCalls } from "../calls/pitch.js";
 import { leveradsResults } from "../customers/leverads-results.js";
 
@@ -136,7 +136,7 @@ export async function buildPainDigest(repo, saas) {
     if (!code) continue;
     const e = by.get(code) || { code, leads: 0, won: 0 };
     e.leads++;
-    if (isWonLead(product, l)) e.won++;
+    if (isSoldLead(product, l)) e.won++;
     by.set(code, e);
   }
   const pains = [...by.values()].map((e) => {

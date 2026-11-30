@@ -827,7 +827,7 @@ export function registerCrudRoutes(app, repo, { discordClient, googleUser, metaC
     // Integração ou edição direta) → o fechamento novo re-espelha no cliente e
     // na assinatura nascidos dele. Best-effort: nunca quebra o PATCH.
     if (collection === "leads" && updated.customerId && ["amount", "planClosed", "paymentMethod", "paymentInstallments", "consultPackage"].some((k) => k in req.body)) {
-      try { await syncWonLeadDeal(repo, updated); } catch { /* fail-open */ }
+      try { await syncWonLeadDeal(repo, updated, { metaCapi: metaCapiClient }); } catch { /* fail-open */ }
     }
     // Caminho INVERSO do espelho acima: valor do contrato editado na tela de
     // Clientes (customer.arr) volta pro fechamento (lead.amount, que é o que a
@@ -869,7 +869,7 @@ export function registerCrudRoutes(app, repo, { discordClient, googleUser, metaC
             // Serviço único/fechamento legado não têm spec de assinatura: só o
             // amount espelha (cancelar/mexer em assinatura a partir de uma
             // edição de valor seria chute).
-            if (closedSubscriptionSpec(fresh) || closedInstallments(fresh)) await syncWonLeadDeal(repo, fresh);
+            if (closedSubscriptionSpec(fresh) || closedInstallments(fresh)) await syncWonLeadDeal(repo, fresh, { metaCapi: metaCapiClient });
           }
         }
       } catch { /* fail-open */ }

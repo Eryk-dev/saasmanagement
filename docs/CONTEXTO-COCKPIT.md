@@ -1402,6 +1402,18 @@ zero. O limite `accounts` passou a valer também em plano do LeverPrice
 limite de contas e nada dele vira campo da org do LeverAds. Testes:
 `plan-catalog.test.js`, `lever-price-start.test.js`.
 
+**Teste grátis (28/10 e 30/11/2026).** São dois planos com `trial.days`:
+`price_teste` e, desde 30/11, `ads_teste` (`ensureAdsTrialPlan`, nascido do Ads
+Essencial, só cria se faltar). Fecham com `planClosed: "teste"` e R$ 0. O lead
+em teste é ganho para o fluxo (`isWonLead`: cliente, integração, robôs), mas
+**não é venda**: conta de venda usa `isSoldLead` (`crm/stages.js`) ou
+`winsIn`, que já o exclui (meta, placar, remuneração, Financeiro, marketing). A
+call dele é "realizada" e a indicação paga só a reunião. Vale também para os
+testes antigos. Na conversão (`convertTrial`, em `syncWonLeadDeal`), o `wonAt`
+passa para o dia dela, e o Purchase da Meta, que não sai mais no começo do
+teste, sai com o valor (marca `customer.purchasePending`; teste de antes de
+30/11 não tem a marca e não manda outro). Testes: `trial-close.test.js`.
+
 Invariantes: (1) **só admin escreve plano v2, a configuração do catálogo e a
 tabela de preço pelo template** (403 no servidor; a key mestre passa);
 (2) plano em uso não se apaga (409), arquiva; (3) ciclos e planos de fechamento
