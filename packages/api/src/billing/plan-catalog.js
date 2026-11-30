@@ -15,7 +15,7 @@
 
 import { CYCLE_MONTHS, TRIAL_PLAN, CLOSED_PLAN_DAYS } from "../shared/plan-cycles.js";
 import {
-  PRODUCT_KEYS, PRODUCT_LABEL, LEGACY_PRODUCT_LABEL, DEAL_PRODUCT_LABEL, ONE_OFF_KEY, TRIAL_KEY,
+  PRODUCT_KEYS, PRODUCT_LABEL, LEGACY_PRODUCT_LABEL, DEAL_PRODUCT_LABEL, ONE_OFF_KEY, TRIAL_KEY, ADS_TRIAL_KEY,
   hasCatalog, moneyOf, fmtBR,
 } from "../proposals/proposal-catalog.js";
 import { defaultResources, PLAN_PRODUCTS, planProductOf, planAccessOf, PRICE_START_LISTINGS } from "../shared/plan-resources.js";
@@ -500,29 +500,37 @@ export async function ensurePlansCatalog(repo, { defaults = {} } = {}) {
 // select do gate de fechamento como qualquer produto. Nasce do Essencial (os
 // mesmos limites e entregáveis, sem preço) em todo produto que já tem o Price
 // semeado e ainda não tem o teste. Uma vez por produto; depois é da tela Planos.
-export async function ensurePriceTrialPlan(repo) {
+export const ensurePriceTrialPlan = (repo) =>
+  ensureTrialPlan(repo, { from: "price_essencial", code: TRIAL_KEY, product: "leverprice", line: "price", group: "Lever Price", after: 25 });
+
+// Teste grátis do LeverAds (30/11/2026): a mesma modalidade, a partir do Ads
+// Essencial, logo depois dos pacotes do Ads na ordem do catálogo.
+export const ensureAdsTrialPlan = (repo) =>
+  ensureTrialPlan(repo, { from: "ads_essencial", code: ADS_TRIAL_KEY, product: "leverads", line: "ads", group: "Lever Ads", after: 15 });
+
+async function ensureTrialPlan(repo, { from, code, product, line, group, after }) {
   const all = await plansOf(repo);
   let created = 0;
-  for (const base of all.filter((p) => p.code === "price_essencial")) {
-    const id = planIdOf(base.saas, TRIAL_KEY);
+  for (const base of all.filter((p) => p.code === from)) {
+    const id = planIdOf(base.saas, code);
     if (all.some((p) => p.id === id) || await repo.get("plans", id).catch(() => null)) continue;
     const days = CLOSED_PLAN_DAYS[TRIAL_PLAN] || 15;
     await repo.create("plans", nextPlan(null, {
-      id, v: PLAN_VERSION, saas: base.saas, code: TRIAL_KEY,
-      name: DEAL_PRODUCT_LABEL[TRIAL_KEY],
+      id, v: PLAN_VERSION, saas: base.saas, code,
+      name: DEAL_PRODUCT_LABEL[code],
       kind: "subscription", pricing: "table",
-      product: base.product || "leverprice",
-      access: { product: base.access?.product || "leverprice" },
-      line: base.line || "price", tier: "teste", group: base.group || "Lever Price",
-      order: (Number(base.order) || 50) + 25,
+      product: base.product || product,
+      access: { product: base.access?.product || product },
+      line: base.line || line, tier: "teste", group: base.group || group,
+      order: (Number(base.order) || 50) + after,
       status: "active",
       prices: {}, options: [], limits: clone(base.limits || {}), features: clone(base.features || {}),
       deliverables: clone(base.deliverables || {}),
       labels: { priceLabel: `${days} dias grátis` }, extra: {},
       trial: { days },
       requiresIntegration: base.requiresIntegration === true,
-      // Nasce depois do ensurePlanResources e não tem recurso do LeverAds pra
-      // ganhar: leva o carimbo do Essencial pra não voltar a passar por lá.
+      // Nasce depois do ensurePlanResources, já com os recursos do Essencial:
+      // leva o carimbo dele pra não voltar a passar por lá.
       ...(base.resourcesV ? { resourcesV: base.resourcesV } : {}),
     }, { by: "migration" }));
     created++;

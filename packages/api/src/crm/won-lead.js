@@ -1,6 +1,6 @@
 import { customerPlanState, planFieldsFromDeal, recordPlanChange, stampSubscriptionPlan, syncCustomerPlanFromSub } from "../billing/plan-history.js";
 import { closedInstallments, closedSubscriptionSpec, createClosedSubscription, createInstallmentSchedule, syncClosedInstallments, syncCustomerArr, ensureOneOffInvoice } from "../billing/billing.js";
-import { CLOSED_PLAN_ANNUAL_FACTOR, CLOSED_PLAN_LABEL, isTrialPlan, trialEndsAt } from "../shared/plan-cycles.js";
+import { CLOSED_PLAN_ANNUAL_FACTOR, CLOSED_PLAN_LABEL, isTrialLead, isTrialPlan, trialEndsAt } from "../shared/plan-cycles.js";
 import { DEAL_PRODUCT_LABEL } from "../proposals/proposal-catalog.js";
 import { MENTORIA_LABEL } from "../customers/mentoria.js";
 import { metaCapi as defaultMetaCapi } from "../marketing/meta-capi.js";
@@ -52,11 +52,12 @@ const planLabelOf = (lead) => dealItemsOf(lead).map(itemLabelOf).filter(Boolean)
 // plano segue anualizando ×1, como sempre)
 const closedArrOf = (lead) => Math.round(dealItemsOf(lead).reduce((sum, it) => sum + it.amount * (CLOSED_PLAN_ANNUAL_FACTOR[it.planClosed] ?? 1), 0));
 const oneOffAmountOf = (lead) => Math.round(dealItemsOf(lead).reduce((sum, it) => sum + (it.planClosed === "unico" ? it.amount : 0), 0) * 100) / 100;
-// Teste grátis (28/10/2026): venda sem cobrança — o cliente usa por N dias e
-// decide. É teste quando TODOS os itens são teste (um pago no meio é venda).
+// Teste grátis (28/10/2026): sem cobrança — o cliente usa por N dias e decide.
+// É teste quando TODOS os itens são teste (um pago no meio é venda). Não conta
+// como venda (30/11/2026); a venda nasce na conversão (syncWonLeadDeal).
 // `trialEndsAt` fica no cliente pra o CS saber até quando ele pode decidir;
 // vazio quando não é teste (também limpa um teste que virou venda).
-export const isTrialDeal = (lead) => { const items = dealItemsOf(lead); return items.length > 0 && items.every((it) => isTrialPlan(it.planClosed)); };
+export const isTrialDeal = isTrialLead;
 const trialFieldsOf = (lead, startAt) => ({ trialEndsAt: isTrialDeal(lead) ? trialEndsAt(lead.wonAt || startAt, dealItemsOf(lead)[0].planClosed) : "" });
 
 export async function convertWonLead(repo, lead, { metaCapi = defaultMetaCapi } = {}) {
@@ -118,7 +119,7 @@ export async function convertWonLead(repo, lead, { metaCapi = defaultMetaCapi } 
   });
   // Teste grátis: nada a receber ainda — o status de pagamento já nasce
   // "Não pago" na mão, pra ninguém ler R$ 0 como quitado.
-  if (isTrialDeal(lead)) await repo.update("customers", customer.id, { paymentStatus: "unpaid", ...trialFieldsOf(lead, customer.startedAt) });
+  if (isTrialDeal(lead)) await repo.update("customers", customer.id, { paymentStatus: "unpaid", ...trialFieldsOf(lead, customer.startedAt), ...(lead.internal ? {} : { purchasePending: true }) });
   let wonSubId = "";
   // `customerId` marca QUE vendeu, `wonAt` marca QUANDO. Os dois precisam ser
   // do lead e não do card: `stageSince` é recarimbado a cada movimento, então
@@ -238,22 +239,42 @@ export async function convertWonLead(repo, lead, { metaCapi = defaultMetaCapi } 
   // otimização para no "Lead" e o algoritmo persegue lead barato, não lead que
   // fecha. Idempotente: o guard de customer acima garante que só roda no 1º
   // ganho, e o eventId won:{id} deduplica na Meta. Lead interno (teste da
-  // equipe) não suja o sinal, igual ao skip do Lead em routes.forms.js.
-  if (!lead.internal) {
-    try {
-      await metaCapi.sendPurchase({
-        eventId: `won:${lead.id}`,
-        leadId: lead.id,
-        email: lead.email,
-        phone: lead.phone,
-        fbp: lead.fbp || undefined, // cookies do Pixel persistidos no submit do
-        fbc: lead.fbc || undefined, // form — melhoram o match do Purchase
-        value: Number(lead.amount) || 0,
-        pixelId: product?.metaPixelId,
-      });
-    } catch { /* best-effort — a conversão local nunca depende da Meta */ }
-  }
+  // equipe) não suja o sinal, igual ao skip do Lead em routes.forms.js. Teste
+  // grátis não é venda: o Purchase dele sai na conversão, com o valor pago
+  // (`customer.purchasePending`, convertTrial).
+  if (!lead.internal && !isTrialDeal(lead)) await sendWonPurchase(metaCapi, lead, product);
   return customer;
+}
+
+async function sendWonPurchase(metaCapi, lead, product) {
+  try {
+    await metaCapi.sendPurchase({
+      eventId: `won:${lead.id}`,
+      leadId: lead.id,
+      email: lead.email,
+      phone: lead.phone,
+      fbp: lead.fbp || undefined, // cookies do Pixel persistidos no submit do
+      fbc: lead.fbc || undefined, // form — melhoram o match do Purchase
+      value: Number(lead.amount) || 0,
+      pixelId: product?.metaPixelId,
+    });
+  } catch { /* best-effort — a conversão local nunca depende da Meta */ }
+}
+
+// Teste grátis que virou venda (30/11/2026): a venda conta no dia em que
+// converteu, então o `wonAt` (que datava o começo do teste) é recarimbado, e é
+// dele que a assinatura e as faturas partem. O Purchase que o começo do teste
+// não mandou sai aqui, uma vez, quando há valor. Teste de antes desta regra já
+// mandou o dele (R$ 0) e não tem a marca: não manda outro.
+async function convertTrial(repo, lead, customer, metaCapi) {
+  if (isTrialDeal(lead)) return lead;
+  let current = lead;
+  if (customer.trialEndsAt) current = (await repo.update("leads", lead.id, { wonAt: new Date().toISOString() })) || lead;
+  if (customer.purchasePending && Number(lead.amount) > 0) {
+    await repo.update("customers", customer.id, { purchasePending: false });
+    await sendWonPurchase(metaCapi, current, await repo.get("products", lead.saas));
+  }
+  return current;
 }
 
 // Fechamento EDITADO depois do ganho — o gate da Integração deixa conferir e
@@ -262,10 +283,11 @@ export async function convertWonLead(repo, lead, { metaCapi = defaultMetaCapi } 
 // MRR ficam com o número velho). Só mexe no cliente vinculado a este lead
 // (customer.leadId); assinatura presa no Mercado Pago (preapproval) ou cliente
 // com 2+ assinaturas é gestão manual — não adivinha.
-export async function syncWonLeadDeal(repo, lead) {
+export async function syncWonLeadDeal(repo, lead, { metaCapi = defaultMetaCapi } = {}) {
   if (!lead?.customerId) return null;
   const customer = await repo.get("customers", lead.customerId);
   if (!customer || customer.leadId !== lead.id) return null;
+  lead = await convertTrial(repo, lead, customer, metaCapi);
   const planFields = await planFieldsFromDeal(repo, lead).catch(() => null);
   // Mesmo plano e mesmo ciclo: o retrato da venda original fica (preço de
   // tabela e versão são os do dia do fechamento, não os de hoje).

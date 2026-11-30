@@ -126,7 +126,9 @@ export const ONE_OFF_KEY = "oem_pack";
 // `trial.days`, vendido pelo gate como fechamento "teste" (R$ 0). Também não
 // existe em catalog.products: nunca vira produto do deck.
 export const TRIAL_KEY = "price_teste";
-export const DEAL_PRODUCT_LABEL = { ...PRODUCT_LABEL, [ONE_OFF_KEY]: "Pacote de OEM avulso", [TRIAL_KEY]: "Lever Price · Teste grátis", ...LEGACY_PRODUCT_LABEL };
+// O mesmo para o LeverAds (30/11/2026).
+export const ADS_TRIAL_KEY = "ads_teste";
+export const DEAL_PRODUCT_LABEL = { ...PRODUCT_LABEL, [ONE_OFF_KEY]: "Pacote de OEM avulso", [TRIAL_KEY]: "Lever Price · Teste grátis", [ADS_TRIAL_KEY]: "LeverAds · Teste grátis", ...LEGACY_PRODUCT_LABEL };
 
 // Só o shape v2 é lido em runtime. Um snapshot v1 que escape da migração
 // renderiza o deck cru do template (sem tela zero de catálogo), nunca quebra.

@@ -11,7 +11,7 @@ import { publicForm, validateAnswers, leadFromSubmission, submissionTerminal, su
 import { pickForm, seedFrom, readAbCookie, abCookieHeader, FORM_AB_FLAG } from "./form-ab.js";
 import { classificar } from "../crm/classificacao.js";
 import { attributionPain, normalizeMetaSource, referrerSource, sanitizeUtm } from "../marketing/attribution.js";
-import { isWonLead, kindOf } from "../crm/stages.js";
+import { isSoldLead, isWonLead, kindOf } from "../crm/stages.js";
 import { callOutcome, callWitness, dayKey, FORWARD_KINDS, gradeBasis, gradeRulesOf, leadGrade } from "../metrics/metrics-core.js";
 import { formPageHtml, EMBED_JS } from "./form-page.js";
 import { dispatchProposal } from "../proposals/dispatch.js";
@@ -469,7 +469,7 @@ export function registerFormRoutes(app, repo, opts = {}) {
       // de kind "call" — mesmo critério do drip-runner pra "marcou call". Mede
       // o meio do funil comercial: headline que gera CONVERSA, não só envio.
       const calls = vLeads.filter((l) => l.callAt || kindOf(product, l.stage) === "call").length;
-      const wonLeads = vLeads.filter((l) => isWonLead(product, l));
+      const wonLeads = vLeads.filter((l) => isSoldLead(product, l));
       const revenue = wonLeads.reduce((s, l) => s + (Number(l.amount) || 0), 0);
       const times = events.filter(mine).map((e) => String(e.createdAt || "")).filter(Boolean).sort();
       return {
@@ -507,7 +507,7 @@ export function registerFormRoutes(app, repo, opts = {}) {
     // Fechamento do FORMULÁRIO inteiro (não só por variante): quantos envios
     // do período viraram contrato e quanto renderam.
     const todosLeads = subs.map((x) => leadsById.get(x.lead)).filter(Boolean);
-    const ganhos = todosLeads.filter((l) => isWonLead(product, l));
+    const ganhos = todosLeads.filter((l) => isSoldLead(product, l));
     // Calls da mesma safra de envios, uma vez por lead. O período seleciona
     // a entrada no formulário; o comparecimento acompanha o desfecho atual,
     // assim como os ganhos. Agendamento sozinho não comprova realização.

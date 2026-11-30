@@ -2897,7 +2897,7 @@ function DestinoSection({ saasCfg, lead, leads, callSummary, onMove, onMoveMeet,
                 <div>
                   <div className="kicker" style={label}>{multi ? `Valor deste produto` : "Valor do negócio"}</div>
                   <div className="today-dest-static">Teste grátis · {TRIAL_DAYS} dias · sem cobrança</div>
-                  {!multi && <div className="mono dim" style={{ fontSize: 10, marginTop: 5 }}>entra nas vendas como “Teste grátis” e o pagamento fica “Não pago” até ele decidir</div>}
+                  {!multi && <div className="mono dim" style={{ fontSize: 10, marginTop: 5 }}>não conta como venda e o pagamento fica “Não pago” até ele decidir</div>}
                 </div>
               ) : (
               <div>
