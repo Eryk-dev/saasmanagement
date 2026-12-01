@@ -124,6 +124,31 @@ export function storyLinkOf(spec) {
   const ctaType = String(cta?.type || "").trim();
   return { link, ctaType };
 }
+// Formato flexível como a Meta DEVOLVE na leitura (01/12/2026): o vídeo e o
+// botão (link + CTA) ficam no object_story_spec.video_data e o feed traz só os
+// textos, sem vídeo próprio. Nesse formato a Graph passou a recusar o criativo
+// montado pelo feed (vídeo, link_urls e CTA dentro do asset_feed_spec) com
+// "The link field is required" (100/2061015, blame "link"), mesmo com o
+// link_urls preenchido, e aceita o criativo no MESMO formato da origem. Caso
+// que mostrou: o lote 1569–1599 clonado do "1542 [PRICE]". Devolve o par
+// { story, feed } pronto pra criação, ou null quando a origem não é desse
+// formato (aí segue pelo feed com vídeo ou pelo video_data puro).
+export function flexibleStoryWithVideo(sourceSpec, assetFeed, { videoId, imageUrl }) {
+  if (!hasFeedText(assetFeed) || !sourceSpec?.video_data) return null;
+  if (Array.isArray(assetFeed.videos) && assetFeed.videos.length) return null; // feed com vídeo próprio: outro formato
+  if (!String(sourceSpec.video_data.call_to_action?.value?.link || "").trim()) return null; // sem botão no vídeo não é o formato conferido
+  const story = JSON.parse(JSON.stringify(sourceSpec));
+  story.video_data.video_id = String(videoId);
+  // Mesma regra do video_data puro: a capa do vídeo NOVO entra por url e o
+  // image_hash do antigo sai, senão a Meta usa a capa do criativo anterior.
+  if (imageUrl) {
+    story.video_data.image_url = imageUrl;
+    delete story.video_data.image_hash;
+  }
+  const feed = {};
+  for (const k of ASSET_FEED_FIELDS) if (assetFeed[k] != null) feed[k] = JSON.parse(JSON.stringify(assetFeed[k]));
+  return { story, feed };
+}
 export function assetFeedWithVideo(assetFeed, { videoId, imageUrl, sourceSpec = null }) {
   if (!hasFeedText(assetFeed)) return null;
   const feed = {};
@@ -802,6 +827,19 @@ export function makeMeta({ fetch: f = globalThis.fetch, accessToken, sleep = (ms
       // títulos, descrições, links, CTA, formato) e só os vídeos trocados pelo
       // novo. O object_story_spec aí leva só página e Instagram (a Meta recusa
       // video_data junto com asset_feed_spec).
+      // Origem no formato flexível (vídeo e botão no object_story_spec, só
+      // textos no feed): o criativo novo nasce no MESMO formato, com o vídeo
+      // trocado. Ver flexibleStoryWithVideo.
+      const flex = flexibleStoryWithVideo(spec, assetFeed, { videoId, imageUrl });
+      if (flex) {
+        const body = await post(`${acct(adAccountId)}/adcreatives`, {
+          name,
+          object_story_spec: JSON.stringify(flex.story),
+          asset_feed_spec: JSON.stringify(flex.feed),
+          ...extras,
+        });
+        return String(body.id);
+      }
       const feed = assetFeedWithVideo(assetFeed, { videoId, imageUrl, sourceSpec: spec });
       if (feed) {
         if (!spec?.page_id) throw new Error("o anúncio de origem não tem página no object_story_spec — não dá pra montar o criativo");
