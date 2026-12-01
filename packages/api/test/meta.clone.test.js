@@ -411,6 +411,66 @@ test("createVideoCreativeFromSpec: com texto no asset_feed_spec, cria com o feed
   await assert.rejects(() => meta.createVideoCreativeFromSpec("act_9", { name: "x", sourceSpec: { video_data: {} }, assetFeed: FEED, videoId: "v", imageUrl: "t" }), /não tem página/);
 });
 
+// 01/12/2026: o lote 1569–1599, clonado do "1542 [PRICE]", morreu em "The link
+// field is required" (100/2061015) mesmo com o link_urls no feed. A origem vem
+// no formato flexível (vídeo e botão no object_story_spec, só textos no feed)
+// e a Graph só aceitou o criativo novo nesse MESMO formato.
+const { flexibleStoryWithVideo } = await import("../src/marketing/meta.js");
+const FLEX_SPEC = {
+  page_id: "10", instagram_user_id: "20",
+  video_data: { video_id: "v_old", image_url: "old", image_hash: "hash_old", call_to_action: { type: "LEARN_MORE", value: { link: "https://levermoney.com.br/f/fo", link_caption: "leverads.com.br" } } },
+};
+const FLEX_FEED = {
+  bodies: [{ text: "Texto 1" }, { text: "Texto 2" }],
+  titles: [{ text: "Título 1" }],
+  descriptions: [{ text: "Descrição 1" }],
+  optimization_type: "DEGREES_OF_FREEDOM",
+  additional_data: { x: 1 }, id: "afs2",
+};
+
+test("flexibleStoryWithVideo: só reconhece vídeo e botão no object_story_spec com feed de textos sem vídeo", () => {
+  const r = flexibleStoryWithVideo(FLEX_SPEC, FLEX_FEED, { videoId: "v_new", imageUrl: "thumb_new" });
+  assert.deepEqual(r.story, {
+    page_id: "10", instagram_user_id: "20",
+    video_data: { video_id: "v_new", image_url: "thumb_new", call_to_action: FLEX_SPEC.video_data.call_to_action },
+  }, "troca o vídeo e a capa, tira o image_hash antigo, mantém o botão");
+  assert.deepEqual(r.feed, { bodies: FLEX_FEED.bodies, titles: FLEX_FEED.titles, descriptions: FLEX_FEED.descriptions, optimization_type: "DEGREES_OF_FREEDOM" }, "textos como estão; sem vídeo, link ou CTA no feed e sem o que a escrita recusa");
+  assert.equal(FLEX_SPEC.video_data.video_id, "v_old", "origem intocada");
+  assert.equal(FLEX_SPEC.video_data.image_hash, "hash_old");
+  // Fora do formato: feed com vídeo próprio, feed sem texto, origem sem
+  // video_data ou sem botão com link seguem pelos caminhos antigos.
+  assert.equal(flexibleStoryWithVideo(FLEX_SPEC, FEED, { videoId: "v" }), null);
+  assert.equal(flexibleStoryWithVideo(FLEX_SPEC, null, { videoId: "v" }), null);
+  assert.equal(flexibleStoryWithVideo(FLEX_SPEC, { optimization_type: "DEGREES_OF_FREEDOM" }, { videoId: "v" }), null);
+  assert.equal(flexibleStoryWithVideo({ page_id: "10", link_data: { link: "https://x" } }, FLEX_FEED, { videoId: "v" }), null);
+  assert.equal(flexibleStoryWithVideo({ page_id: "10", video_data: { video_id: "v_old" } }, FLEX_FEED, { videoId: "v" }), null);
+});
+
+test("createVideoCreativeFromSpec: origem no formato flexível cria no MESMO formato (vídeo e botão no object_story_spec, textos no feed)", async () => {
+  const f = recorder(() => ({ id: "cr_flex" }));
+  const meta = makeMeta({ fetch: f, accessToken: "tok" });
+  const freedom = { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_IN" }, inline_comment: { enroll_status: "OPT_IN" } } };
+  const id = await meta.createVideoCreativeFromSpec("act_9", { name: "1570 [PRICE]", sourceSpec: FLEX_SPEC, assetFeed: FLEX_FEED, freedom, videoId: "v_new", imageUrl: "thumb_new", urlTags: "utm_source=meta" });
+  assert.equal(id, "cr_flex");
+  assert.equal(f.calls.length, 1);
+  const b = f.calls[0].body;
+  assert.match(f.calls[0].url, /\/act_9\/adcreatives$/);
+  const story = JSON.parse(b.object_story_spec);
+  assert.equal(story.page_id, "10");
+  assert.equal(story.instagram_user_id, "20");
+  assert.equal(story.video_data.video_id, "v_new");
+  assert.equal(story.video_data.image_url, "thumb_new");
+  assert.equal(story.video_data.image_hash, undefined);
+  assert.deepEqual(story.video_data.call_to_action, FLEX_SPEC.video_data.call_to_action, "o link vai no botão do vídeo, que é onde a Graph cobra");
+  const feed = JSON.parse(b.asset_feed_spec);
+  assert.deepEqual(feed, { bodies: FLEX_FEED.bodies, titles: FLEX_FEED.titles, descriptions: FLEX_FEED.descriptions, optimization_type: "DEGREES_OF_FREEDOM" });
+  assert.equal(feed.videos, undefined, "sem vídeo no feed: era isso que a Graph recusava");
+  assert.equal(feed.link_urls, undefined);
+  assert.deepEqual(JSON.parse(b.degrees_of_freedom_spec), { creative_features_spec: { inline_comment: { enroll_status: "OPT_IN" } } });
+  assert.equal(b.url_tags, "utm_source=meta");
+  assert.equal(b.name, "1570 [PRICE]");
+});
+
 test("placementFromHint + addAdSetPlacement: a dica vira a posição da Graph e entra no targeting do conjunto de origem, só ela", async () => {
   assert.deepEqual(placementFromHint("To place ads in Instagram Explore Home, please also select Instagram Explore"), { label: "Instagram Explore", field: "instagram_positions", position: "explore" });
   assert.deepEqual(placementFromHint("To place ads in X, please also select Facebook Reels"), { label: "Facebook Reels", field: "facebook_positions", position: "facebook_reels" });
