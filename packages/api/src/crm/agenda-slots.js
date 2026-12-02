@@ -27,7 +27,8 @@
 // Robô SDR do Leverads (sdrCloserPools): equipe nominal. S/A/B e todo Price
 // com Leonardo/Jonan/Jonathan; C/D/E dos demais com Vitor primeiro; Price
 // C/D/E com Ricardo, Eduardo e Vinicius primeiro (Leo, 08/11 e 17/11/2026);
-// OEM C/D/E com Vitor e Eduardo primeiro (Leo, 24/11/2026).
+// OEM C/D/E com Vitor e Eduardo primeiro (Leo, 24/11/2026); OEM A/B com o
+// Vitor primeiro, sem o Eduardo (Leo, 02/12/2026) — OEM S segue com os de cima.
 // "Primeiro" = o dia é deles enquanto tiverem horário; os de cima só entram
 // nos dias em que nenhum deles tem.
 import { kindOf } from "./stages.js";
@@ -181,6 +182,10 @@ export const PRICE_JUNIOR_GRADES = new Set(["C", "D", "E"]);
 // abrem a agenda do Eduardo junto com a do Vitor (sdrCloserPools.oemJunior).
 export const isOemLead = (lead) => String(lead?.sourcePain || "").toUpperCase().trim() === "OEM";
 export const OEM_JUNIOR_GRADES = new Set(["C", "D", "E"]);
+// OEM com nota A ou B (Leo, 02/12/2026): também é do Vitor primeiro, só dele
+// (o Eduardo segue no C/D/E). É a única nota de ICP que desce no robô; OEM S
+// continua com Leonardo/Jonan/Jonathan.
+export const OEM_VITOR_GRADES = new Set(["A", "B"]);
 
 // ── Horários livres de um pool ──────────────────────────────────────────────
 // Varre os próximos `days` DIAS ÚTEIS e devolve, por slot livre, o closer com
@@ -327,6 +332,11 @@ export async function slotsForLead(repo, { lead, saas, grade: gradeIn, now = wal
       if (PRICE_JUNIOR_GRADES.has(grade) && pools.priceJunior.length) return firstThenUpper(pools.priceJunior, "price-junior");
       return { slots: compute(pools.upper, limit, days), pool: "upper", grade };
     }
+    // OEM com nota A ou B (Leo, 02/12/2026): o dia é do Vitor enquanto ele
+    // tiver horário; os de cima só entram no dia em que ele lota. Vem antes do
+    // isUpper porque A e B são nota de ICP. Sem o Vitor cadastrado, o
+    // firstThenUpper devolve só os de cima (como era).
+    if (isOemLead(lead) && OEM_VITOR_GRADES.has(grade)) return firstThenUpper(pools.junior, "junior");
     if (isUpper(grade)) return { slots: compute(pools.upper, limit, days), pool: "upper", grade };
     // OEM com nota C, D ou E (Leo, 24/11/2026): Vitor e Eduardo dividem o dia
     // (carga do dia desempata); os de cima só no dia em que os dois lotam.

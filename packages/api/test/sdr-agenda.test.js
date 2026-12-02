@@ -75,17 +75,21 @@ test("lead de Lever Price nunca vai pro Vitor; S/A/B e sem nota ficam com os de 
 });
 
 // Leo, 24/11/2026: OEM com nota C, D ou E abre a agenda do Eduardo junto com a
-// do Vitor. OEM S/A/B segue com os de cima; OEM sem nota, só com o Vitor;
+// do Vitor. OEM S segue com os de cima; OEM sem nota, só com o Vitor;
 // Ricardo e Vinicius continuam fora do OEM.
-test("OEM C/D/E vai pro Vitor e pro Eduardo; sem nota só Vitor; S/A/B com os de cima #R-033", async () => {
+// Leo, 02/12/2026: OEM com nota A ou B também é do Vitor primeiro, só dele.
+test("OEM C/D/E vai pro Vitor e pro Eduardo; A/B e sem nota só Vitor; S com os de cima #R-033", async () => {
   const repo = await world();
   const lead = { id: "o1", saas: "leverads", sourcePain: "oem" };
   for (const grade of ["S", "A", "B", "C", "D", "E", null]) {
     const oem = await sdrSlotsForLead(repo, { ...options, grade, lead });
     assert.ok(oem.slots.length);
     assert.ok(oem.slots.every((s) => !["us_ric", "us_vini"].includes(s.closer)), `OEM nota ${grade} fora do Ricardo e do Vinicius`);
-    if (["S", "A", "B"].includes(grade)) assert.ok(oem.slots.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), `OEM nota ${grade} com os de cima`);
-    else if (grade) {
+    if (grade === "S") assert.ok(oem.slots.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "OEM nota S com os de cima");
+    else if (["A", "B"].includes(grade)) {
+      assert.equal(oem.pool, "junior");
+      assert.ok(oem.slots.every((s) => s.closer === "vit"), `OEM nota ${grade} só no Vitor`);
+    } else if (grade) {
       assert.equal(oem.pool, "junior");
       assert.ok(oem.slots.every((s) => ["vit", "us_edu"].includes(s.closer)), `OEM nota ${grade} com Vitor ou Eduardo`);
     } else assert.ok(oem.slots.every((s) => s.closer === "vit"), "OEM sem nota segue só no Vitor");
@@ -107,6 +111,31 @@ test("OEM C/D/E vai pro Vitor e pro Eduardo; sem nota só Vitor; S/A/B com os de
   assert.equal(osDoisLotados.pool, "junior+upper");
   const amanha = osDoisLotados.slots.filter((s) => s.at.startsWith("2026-09-22T"));
   assert.ok(amanha.length && amanha.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "os dois lotados sobe pros de cima");
+});
+
+// Leo, 02/12/2026: a régua do dia vale pro OEM A/B igual vale pro resto do
+// Vitor. Dia lotado dele sobe pros de cima (o Eduardo não entra), e A/B de
+// outra dor (Ads, sem dor) segue com os de cima.
+test("OEM A/B só sobe pros de cima no dia em que o Vitor lota; A/B de outra dor não desce; sem o Vitor volta pros de cima #R-033", async () => {
+  const repo = await world();
+  const lead = { id: "o2", saas: "leverads", sourcePain: "OEM" };
+  await repo.create("agenda_blocks", { id: "v", users: ["vit"], recur: "once", date: "2026-09-22", allDay: true });
+  for (const grade of ["A", "B"]) {
+    const result = await sdrSlotsForLead(repo, { ...options, grade, lead });
+    assert.equal(result.pool, "junior+upper");
+    assert.ok(result.slots.filter((s) => s.at.startsWith("2026-09-21T")).every((s) => s.closer === "vit"), "hoje segue do Vitor");
+    const amanha = result.slots.filter((s) => s.at.startsWith("2026-09-22T"));
+    assert.ok(amanha.length && amanha.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "amanhã lotado do Vitor sobe pros de cima, sem o Eduardo");
+    for (const sourcePain of ["A", ""]) {
+      const outra = await sdrSlotsForLead(repo, { ...options, grade, lead: { id: "a2", saas: "leverads", sourcePain } });
+      assert.equal(outra.pool, "upper");
+      assert.ok(outra.slots.length && outra.slots.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), `nota ${grade} fora do OEM segue com os de cima`);
+    }
+  }
+  await repo.remove("users", "vit");
+  const semVitor = await sdrSlotsForLead(repo, { ...options, grade: "A", lead });
+  assert.equal(semVitor.pool, "upper");
+  assert.ok(semVitor.slots.length && semVitor.slots.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)));
 });
 
 test("Price C/D/E só sobe pros de cima no dia em que os três lotam; sem eles cadastrados volta pros de cima #R-033", async () => {
