@@ -13,7 +13,7 @@ import { makeIntegrationBriefer } from "../calls/integration-brief.js";
 import { UPSTREAM_FAILED, NOT_CONFIGURED } from "../platform/http-status.js";
 import { integrationSlotConflict, integrationConflictMessage, integrationEventIds } from "../crm/integration-slot.js";
 import { makeBookingSync, stampRecordBookingLink } from "./booking-sync.js";
-import { TZ, callMoment, teamMayOrganize, wallClockBrt } from "./meet-time.js";
+import { TZ, callInviteCanceled, callMoment, noShowAheadOfCall, teamMayOrganize, wallClockBrt } from "./meet-time.js";
 import { checkMeetingInput, makeRecordMeetings } from "../calls/record-meetings.js";
 import { meetingHostFor } from "../customers/cs-followups.js";
 
@@ -565,6 +565,9 @@ export function registerGoogleRoutes(app, repo, { google, googleUser, anthropic 
     if (!client.configured()) return null;
     const fresh = await repo.get("leads", leadId);
     if (!fresh || !fresh.callAt) return null;
+    // Convite cancelado de propósito (card em No show antes do horário): a
+    // sala não renasce sozinha num PATCH de closer. Remarcar cria normalmente.
+    if (callInviteCanceled(fresh)) return null;
     if (fresh.callUrl) {
       // Sala de produto @leverads que nasceu na conta do TIME (antes da trava
       // de 01/09) com a call ainda por acontecer: RECRIA na conta do closer —
@@ -631,11 +634,17 @@ export function registerGoogleRoutes(app, repo, { google, googleUser, anthropic 
   // calendário morre (sendUpdates=all manda o e-mail de cancelamento pro
   // convidado), o espelho na agenda pessoal do closer some e os campos do Meet
   // zeram — a próxima marcação nasce com sala nova. Só age com o callAt JÁ
-  // limpo: convite de call ainda de pé nunca é apagado por engano.
+  // limpo: convite de call ainda de pé nunca é apagado por engano. A única
+  // exceção é o card em No show com a call AINDA POR VIR (02/12/2026): o time
+  // já sabe que o lead não vem, o convite sai e o horário fica no lead, com o
+  // carimbo callInviteCanceledFor (meet-time.js) pra nada recriar a sala nem
+  // o bloco na agenda pessoal.
   async function cancelCallMeet(leadId) {
     const fresh = await repo.get("leads", leadId);
-    if (!fresh || fresh.callAt) return null;
-    const patch = {};
+    if (!fresh) return null;
+    const furoAntecipado = noShowAheadOfCall(fresh);
+    if (fresh.callAt && !furoAntecipado) return null;
+    const patch = furoAntecipado ? { callInviteCanceledFor: fresh.callAt } : {};
     if (fresh.meetEventId) {
       // Apaga com a conta que ORGANIZOU o Meet (a pessoal do closer quando foi
       // ela, senão a do time) — o evento mora no calendário do organizador.
@@ -651,7 +660,8 @@ export function registerGoogleRoutes(app, repo, { google, googleUser, anthropic 
       }
     }
     if (Object.keys(patch).length) await repo.update("leads", fresh.id, patch);
-    // Sem callAt, o espelho pessoal (calCallEventId) sai da agenda do closer.
+    // Sem callAt (ou com o convite cancelado no No show), o espelho pessoal
+    // (calCallEventId) sai da agenda do closer.
     try { await syncPersonalCalendar(repo, gu, { ...fresh, ...patch }); } catch { /* fail-open */ }
     return { ok: true, eventRemoved: "meetEventId" in patch };
   }
@@ -696,10 +706,12 @@ export function registerGoogleRoutes(app, repo, { google, googleUser, anthropic 
   // pra quem desmarca de fora (a Ponte do CRM novo limpa o horário pelo PATCH e
   // chama aqui). Com a call ainda marcada não apaga nada (409): convite de pé
   // nunca some por engano. Sem evento, responde ok com eventRemoved: false.
+  // Exceção (02/12/2026): card em No show com a call ainda por vir — a Ponte
+  // move pra No show e chama aqui; o convite sai e o horário fica no lead.
   app.post("/api/leads/:id/meet/cancel", async (req, reply) => {
     const lead = await repo.get("leads", req.params.id);
     if (!lead) return reply.code(404).send({ error: "Not found" });
-    if (lead.callAt) return reply.code(409).send({ error: "a call ainda está marcada: desmarque o horário antes de cancelar o convite" });
+    if (lead.callAt && !noShowAheadOfCall(lead)) return reply.code(409).send({ error: "a call ainda está marcada: desmarque o horário antes de cancelar o convite" });
     const r = await cancelCallMeet(lead.id);
     return { ok: true, eventRemoved: !!r?.eventRemoved };
   });

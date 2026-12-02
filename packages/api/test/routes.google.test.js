@@ -229,6 +229,91 @@ test("POST /meet/cancel: call desmarcada apaga o evento e zera a sala; call marc
   await app.close();
 });
 
+// 02/12/2026, pedido do dono no CRM Lever: "No show →" dado antes da hora da
+// call cancela o convite do lead. O horário fica no card (placar e resgate).
+test("POST /meet/cancel: card em No show com a call ainda por vir cancela o convite e mantém o horário; call passada ou outra etapa seguem 409", async () => {
+  const repo = makeMemRepo();
+  await repo.create("products", { id: "uniquekids", name: "UniqueKids", funnel: [] });
+  const POR_VIR = "2099-03-10T15:00";
+  await repo.create("leads", { id: "le4", saas: "uniquekids", name: "Dani", stage: "Call agendada", callAt: POR_VIR, email: "dani@x.com" });
+  const f = makeGoogleFetch();
+  const g = makeGoogle({ fetch: f, clientId: "cid", clientSecret: "sec", repo });
+  const app = Fastify();
+  registerRoutes(app, repo, { google: g });
+  const state = new URL((await app.inject({ url: "/api/google/auth-url" })).json().url).searchParams.get("state");
+  await app.inject({ url: `/api/google/callback?code=c&state=${state}` });
+  await app.inject({ method: "POST", url: "/api/leads/le4/meet" });
+  assert.equal((await repo.get("leads", "le4")).meetEventId, "ev1");
+  const apagados = () => f.calls.filter((c) => c.init?.method === "DELETE");
+
+  // ainda em Call agendada: convite de pé não some
+  assert.equal((await app.inject({ method: "POST", url: "/api/leads/le4/meet/cancel" })).statusCode, 409);
+  assert.equal(apagados().length, 0);
+
+  // No show com a call JÁ PASSADA: é histórico (a sala guarda o resumo), não apaga
+  await repo.update("leads", "le4", { stage: "No show", callAt: "2020-01-10T15:00" });
+  assert.equal((await app.inject({ method: "POST", url: "/api/leads/le4/meet/cancel" })).statusCode, 409);
+  assert.equal(apagados().length, 0);
+
+  // No show com a call POR VIR: o evento morre (com aviso ao convidado), a sala
+  // zera, o horário FICA e o carimbo guarda qual horário teve o convite cancelado
+  await repo.update("leads", "le4", { stage: "No show", callAt: POR_VIR });
+  const feita = await app.inject({ method: "POST", url: "/api/leads/le4/meet/cancel" });
+  assert.deepEqual(feita.json(), { ok: true, eventRemoved: true });
+  assert.equal(apagados().length, 1);
+  assert.ok(apagados()[0].url.includes("/events/ev1") && apagados()[0].url.includes("sendUpdates=all"));
+  const lead = await repo.get("leads", "le4");
+  assert.equal(lead.callAt, POR_VIR);
+  assert.equal(lead.stage, "No show");
+  assert.equal(lead.callUrl, "");
+  assert.equal(lead.meetEventId, "");
+  assert.equal(lead.callInviteCanceledFor, POR_VIR);
+
+  // repetir é seguro: sem evento, nada a apagar
+  assert.deepEqual((await app.inject({ method: "POST", url: "/api/leads/le4/meet/cancel" })).json(), { ok: true, eventRemoved: false });
+  assert.equal(apagados().length, 1);
+  await app.close();
+});
+
+test("convite cancelado no No show: não renasce sala nem bloco na agenda pessoal; remarcar volta ao normal", async () => {
+  const { callInviteCanceled, noShowAheadOfCall } = await import("../src/google/meet-time.js");
+  const { syncPersonalCalendar } = await import("../src/google/google-user.js");
+  const POR_VIR = "2099-03-10T15:00";
+  const base = { id: "le5", name: "Edu", closer: "ana", stage: "No show", callAt: POR_VIR, callInviteCanceledFor: POR_VIR };
+
+  // o carimbo só vale para ESSE horário e enquanto o card está em No show
+  assert.equal(callInviteCanceled(base), true);
+  assert.equal(callInviteCanceled({ ...base, callAt: "2099-03-11T10:00" }), false);   // remarcou: horário novo
+  assert.equal(callInviteCanceled({ ...base, stage: "Call agendada" }), false);        // voltou pra call no mesmo horário
+  assert.equal(callInviteCanceled({ ...base, callInviteCanceledFor: "" }), false);     // No show comum, sem cancelamento
+  assert.equal(callInviteCanceled({ ...base, callAt: "" }), false);
+
+  // só o No show com a call por vir pode ter o convite de uma call marcada cancelado
+  const agora = Date.parse("2099-03-10T12:00:00-03:00");
+  assert.equal(noShowAheadOfCall(base, agora), true);
+  assert.equal(noShowAheadOfCall({ ...base, stage: "Call agendada" }, agora), false);
+  assert.equal(noShowAheadOfCall(base, Date.parse("2099-03-10T15:00:00-03:00")), false);  // a hora chegou
+  assert.equal(noShowAheadOfCall({ ...base, callAt: "" }, agora), false);
+
+  // agenda pessoal: com o convite cancelado o bloco antigo sai e nenhum nasce; sem o carimbo, o bloco nasce como sempre
+  const chamadas = [];
+  const gu = {
+    configured: () => true,
+    connectedFor: async () => true,
+    upsertEvent: async (user, ev) => { chamadas.push(["upsert", user, ev.summary]); return { eventId: "novo" }; },
+    deleteEvent: async (user, id) => { chamadas.push(["delete", user, id]); },
+  };
+  const repo = { update: async () => {} };
+  const cancelado = await syncPersonalCalendar(repo, gu, { ...base, calCallEventId: "velho", calCallUser: "ana" });
+  assert.deepEqual(chamadas, [["delete", "ana", "velho"]]);
+  assert.deepEqual(cancelado, { calCallEventId: "", calCallUser: "" });
+  chamadas.length = 0;
+  assert.deepEqual(await syncPersonalCalendar(repo, gu, base), {});
+  assert.deepEqual(chamadas, []);
+  await syncPersonalCalendar(repo, gu, { ...base, callInviteCanceledFor: "" });
+  assert.deepEqual(chamadas, [["upsert", "ana", "Call · Edu"]]);
+});
+
 test("sem GOOGLE_CLIENT_ID/SECRET: auth-url e meet respondem 503 com instrução", async () => {
   const repo = makeMemRepo();
   await repo.create("leads", { id: "le1", saas: "leverads", name: "Ana" });

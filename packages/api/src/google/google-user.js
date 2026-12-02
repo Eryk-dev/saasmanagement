@@ -10,6 +10,8 @@
 // do time (google.js) segue como fallback de quem não conectou, organizadora
 // das calls antigas e remetente do Gmail dos disparos. SDR não precisa de
 // e-mail: a call é sempre do closer.
+import { callInviteCanceled } from "./meet-time.js";
+
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CAL_URL = "https://www.googleapis.com/calendar/v3";
@@ -230,7 +232,8 @@ export async function syncPersonalCalendar(repo, gu, lead) {
   const callResp = lead.meetOrganizer && lead.meetOrganizer === lead.closer ? "" : lead.closer;
   const integResp = lead.integrationMeetOrganizer && lead.integrationMeetOrganizer === lead.integrator ? "" : lead.integrator;
   const patch = {
-    ...(await one({ at: lead.callAt, responsible: callResp, minutes: 45, idField: "calCallEventId", userField: "calCallUser", summary: `Call · ${who}`, meetUrl: lead.callUrl })),
+    // convite cancelado no No show antes do horário: sem bloco (o horário segue no lead só pro placar e pro resgate)
+    ...(await one({ at: callInviteCanceled(lead) ? "" : lead.callAt, responsible: callResp, minutes: 45, idField: "calCallEventId", userField: "calCallUser", summary: `Call · ${who}`, meetUrl: lead.callUrl })),
     ...(await one({ at: lead.integrationAt, responsible: integResp, minutes: 60, idField: "calIntegEventId", userField: "calIntegUser", summary: `Integração · ${who}`, meetUrl: lead.integrationCallUrl })),
   };
   if (Object.keys(patch).length) { try { await repo.update("leads", lead.id, patch); } catch { /* fail-open */ } }
