@@ -128,8 +128,10 @@ test("handoff, opt-out e callback: carimbos que o resto do cockpit já entende",
   assert.deepEqual([lead.sdrLog.handoffKind, lead.sdrLog.handoffWhy], ["agente:sala", "Ana entrou às 15h04, sala vazia"]);
   const [alert] = await repo.list("wa_alerts");
   assert.match(alert.text, /LEAD NA SALA.*sala vazia/);
-  const [note] = await repo.list("notifications");
-  assert.deepEqual([note.user, note.type], ["sdr", "sdr_handoff"]);
+  // o aviso do SDR, onde quer que esteja na lista: em horário comercial o closer com a agenda livre AGORA também é avisado
+  // (o teste seguinte, com relógio fixo), e este teste, que usa o relógio de verdade, pegava o aviso dele e falhava
+  const note = (await repo.list("notifications")).find((n) => n.user === "sdr");
+  assert.deepEqual([note?.user, note?.type], ["sdr", "sdr_handoff"]);
   assert.equal((await agent.handoff("ana", { kind: "", why: "" })).status, 400);
   const day = businessDay(3);
   const cb = await agent.callback("ana", { day });

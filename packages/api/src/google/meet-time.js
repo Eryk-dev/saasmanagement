@@ -2,6 +2,8 @@
 // pode organizar a sala com a conta do time. Saiu de routes.google.js para os
 // outros módulos (calls/record-meetings.js) usarem sem importar um arquivo de rotas.
 
+import { isNoShowStage } from "../crm/stages.js";
+
 export const TZ = "America/Sao_Paulo";
 
 // Horário de call/integração → INSTANTE (Date), aceitando os dois formatos que
@@ -36,3 +38,26 @@ export function wallClockBrt(date) {
 // sala que não grava — o erro/aviso aponta o conserto.
 const TEAM_ORGANIZER_SAAS = new Set(["uniquekids"]);
 export const teamMayOrganize = (saas) => TEAM_ORGANIZER_SAAS.has(String(saas || ""));
+
+// NO SHOW ANTES DO HORÁRIO (02/12/2026, pedido do dono no CRM Lever: marcar No
+// show com a call ainda por vir CANCELA o convite do lead). O card vai pra No
+// show quando o time já sabe que o lead não vem, às vezes antes da hora
+// marcada. O horário FICA no lead: é por ele que a call conta como no-show no
+// placar e é ele que o resgate do robô espera passar ("passei no horário e não
+// te encontrei" só depois de callAt + 20 min). Só o convite sai.
+//
+// noShowAheadOfCall: o card em No show cuja call ainda não chegou — o único
+// caso em que o convite de uma call AINDA MARCADA pode ser cancelado. Call que
+// já passou é histórico (a sala guarda o resumo) e nunca é apagada por aqui.
+export const noShowAheadOfCall = (lead, nowMs = Date.now()) => {
+  const at = callMoment(lead?.callAt);
+  return !!at && isNoShowStage(lead.stage) && at.getTime() > nowMs;
+};
+
+// callInviteCanceled: o convite DESTE horário foi cancelado de propósito
+// (callInviteCanceledFor = o callAt cancelado, gravado pelo cancelCallMeet).
+// Enquanto o card segue em No show com esse mesmo horário, nada recria a sala
+// nem o bloco na agenda pessoal do closer. Horário novo, ou o card de volta à
+// etapa de call, voltam ao normal sozinhos (o carimbo deixa de casar).
+export const callInviteCanceled = (lead) =>
+  !!lead?.callAt && lead.callInviteCanceledFor === lead.callAt && isNoShowStage(lead.stage);
