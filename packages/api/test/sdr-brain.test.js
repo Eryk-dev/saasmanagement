@@ -378,14 +378,14 @@ test("lead que pede hora quebrada é agendado nela #R-023", async () => {
   assert.equal((await repo.get("leads", "L1")).callAt, "2026-08-20T13:30");
 });
 
-test("trava de preço: resposta da IA com valor fora da base vira a resposta oficial (só a base de R$299) #R-050", async () => {
+test("trava de preço: resposta da IA com valor fora da base vira a resposta oficial (só a base de R$500) #R-050", async () => {
   const repo = await world({ messages: [{ direction: "in", text: "quanto custa?", at: ISO("2026-08-19T12:59:00Z") }] });
   const fakes = makeFakes({ decisions: [{ acao: "responder", mensagem: "O plano Escala sai por R$ 497 por mês, fechado?" }] });
   const r = await brainOf(repo, fakes).handleInbound(INBOUND);
   assert.equal(r, "preco-travado");
   assert.equal(fakes.sent.length, 1);
   assert.ok(!/497|Escala/.test(fakes.sent[0].text));
-  assert.match(fakes.sent[0].text, /planos são variáveis.*necessidades da sua operação.*a partir de R\$299 mensais.*garantia agressiva sobre o valor de investimento/);
+  assert.match(fakes.sent[0].text, /planos são variáveis.*necessidades da sua operação.*a partir de R\$500 mensais.*garantia agressiva sobre o valor de investimento/);
   assert.ok(!/às \d/.test(fakes.sent[0].text), "resposta de preço não re-oferece horário");
   assert.ok((await repo.get("leads", "L1")).sdrLog.priceGuardAt);
 });
@@ -418,7 +418,7 @@ test("preço pela 2ª vez: robô explica os planos e puxa pra call, sem número,
   const t = fakes.sent[0].text;
   assert.match(t, /planos diferentes/);
   assert.match(t, /só fecha na conversa com o especialista/);
-  assert.ok(!leaksPrice(t) && /a partir de R\$299 mensais/.test(t), `explicação só com a base: ${t}`);
+  assert.ok(!leaksPrice(t) && /a partir de R\$500 mensais/.test(t), `explicação só com a base: ${t}`);
   assert.match(t, /Consigo .* ou .*, qual fica melhor/, "puxa pra call com os 2 horários reais");
   assert.equal((await repo.list("wa_alerts")).length, 0, "2ª vez não chama gente");
   const lead = await repo.get("leads", "L1");
@@ -1455,7 +1455,7 @@ test("aceite + pergunta de preço na mesma mensagem: trava o horário primeiro e
   assert.equal(lead.callAt, SLOT1);
   assert.equal(lead.stage, "Call agendada");
   assert.ok(fakes.sent.length >= 2);
-  assert.match(fakes.sent.at(-1).text, /Sobre o valor.*a partir de R\$299 mensais/);
+  assert.match(fakes.sent.at(-1).text, /Sobre o valor.*a partir de R\$500 mensais/);
   assert.ok(!leaksPrice(fakes.sent.map((s) => s.text).join(" ")), "nenhum número além da base");
   assert.ok(lead.sdrLog.priceGuardAt);
 });
@@ -1589,7 +1589,7 @@ test("roteiro OEM · preço depois da abordagem: resposta oficial + o par de hor
   assert.equal(r, "oem-preco");
   assert.equal(fakes.calls.length, 0);
   assert.equal(fakes.sent.length, 2);
-  assert.equal(fakes.sent[0].text, "O investimento depende da sua operação e das suas necessidades. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta os planos e valores mais adequados para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$299 mensais e temos uma garantia agressiva sobre o valor de investimento.");
+  assert.equal(fakes.sent[0].text, "O investimento depende da sua operação e das suas necessidades. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta os planos e valores mais adequados para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$500 mensais e temos uma garantia agressiva sobre o valor de investimento.");
   assert.match(fakes.sent[1].text, /^Tenho agenda para amanhã às 8h ou às \d{1,2}h\. Qual funciona melhor para você\?$/);
   assert.ok((await repo.get("leads", "L1")).sdrLog.priceGuardAt);
   // Aceite + preço na mesma mensagem com horários já na mesa: o horário trava primeiro.
@@ -1674,7 +1674,7 @@ test("roteiro PRICE · preço depois da abordagem: fala do volume de anúncios, 
   assert.equal(r, "price-preco");
   assert.equal(fakes.calls.length, 0);
   assert.equal(fakes.sent.length, 2);
-  assert.equal(fakes.sent[0].text, "O investimento depende do volume de anúncios da sua operação. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta o plano mais adequado para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$299 mensais e temos uma garantia agressiva sobre o valor de investimento.");
+  assert.equal(fakes.sent[0].text, "O investimento depende do volume de anúncios da sua operação. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta o plano mais adequado para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$500 mensais e temos uma garantia agressiva sobre o valor de investimento.");
   assert.ok(!leaksPrice(fakes.sent[0].text), "nenhum número além da base");
   assert.match(fakes.sent[1].text, /^Tenho agenda para amanhã às 8h ou às \d{1,2}h\. Qual funciona melhor para você\?$/);
   assert.ok((await repo.get("leads", "L1")).sdrLog.priceGuardAt);
@@ -2149,23 +2149,23 @@ test("16/11 (Jeverson): hora exata pedida pelo lead entra por encaixe com 1h de 
 
 // Preço: "pode dizer que os planos são variáveis e que a reunião orienta o
 // valor ideal de investimento; pode dizer que os planos começam a partir de
-// R$299 mensal e que temos garantia agressiva sobre o valor de investimento".
-test("24/11 (decisão): a primeira resposta de preço leva a base de R$299 e a garantia; nenhum outro número sai #R-050", async () => {
+// R$500 mensal e que temos garantia agressiva sobre o valor de investimento".
+test("24/11 (decisão): a primeira resposta de preço leva a base de R$500 e a garantia; nenhum outro número sai #R-050", async () => {
   // A IA respondeu sem a base: sai a resposta oficial, e a oferta continua sendo do motor.
   const repo = await world({ sdrBot: V2_ENFORCE, messages: [...PITCH_2411, { direction: "in", text: "quanto custa?", at: ISO("2026-08-19T12:59:00Z") }] });
   const fakes = makeFakes({ decisions: [{ acao: "responder", mensagens: ["Rafael, o investimento depende da sua operação"], oferecer: true }] });
   await brainOf(repo, fakes).handleInbound({ message: { from: "5541999990000", text: "quanto custa?" } });
   const texts = fakes.sent.map((x) => x.text);
-  assert.match(texts[0], /^Rafael, os planos são variáveis: é na conversa que o especialista orienta o valor ideal de investimento, de acordo com as necessidades da sua operação\. Pra você ter uma base, nossos planos começam a partir de R\$299 mensais e temos uma garantia agressiva sobre o valor de investimento\.$/);
+  assert.match(texts[0], /^Rafael, os planos são variáveis: é na conversa que o especialista orienta o valor ideal de investimento, de acordo com as necessidades da sua operação\. Pra você ter uma base, nossos planos começam a partir de R\$500 mensais e temos uma garantia agressiva sobre o valor de investimento\.$/);
   assert.ok(texts.some((t) => /^Consigo /.test(t)), `a oferta segue: ${JSON.stringify(texts)}`);
   // A IA citou a base com as próprias palavras: passa, sem virar "preço travado".
   const repo2 = await world({ sdrBot: V2_ENFORCE, messages: [...PITCH_2411, { direction: "in", text: "quanto custa?", at: ISO("2026-08-19T12:59:00Z") }] });
-  const fakes2 = makeFakes({ decisions: [{ acao: "responder", mensagens: ["Rafael, os planos variam conforme a operação e começam a partir de R$299 mensais, com garantia sobre o investimento"], oferecer: false }] });
+  const fakes2 = makeFakes({ decisions: [{ acao: "responder", mensagens: ["Rafael, os planos variam conforme a operação e começam a partir de R$500 mensais, com garantia sobre o investimento"], oferecer: false }] });
   assert.equal(await brainOf(repo2, fakes2).handleInbound({ message: { from: "5541999990000", text: "quanto custa?" } }), "responder");
-  assert.match(fakes2.sent[0].text, /a partir de R\$299 mensais/);
+  assert.match(fakes2.sent[0].text, /a partir de R\$500 mensais/);
   // A trava segue valendo pra qualquer outro número.
-  for (const t of ["a partir de R$ 199 mensais", "sai por R$ 497", "12x de 250", "plano Escala", "plano Start", "10% de desconto", "a partir de R$299 mensais ou R$2.990 no ano"]) assert.ok(leaksPrice(t), t);
-  for (const t of ["nossos planos começam a partir de R$299 mensais", "a partir de R$ 299 por mês", "a partir de R$299"]) assert.ok(!leaksPrice(t), t);
+  for (const t of ["a partir de R$ 199 mensais", "sai por R$ 497", "12x de 250", "plano Escala", "plano Start", "10% de desconto", "a partir de R$500 mensais ou R$2.990 no ano"]) assert.ok(leaksPrice(t), t);
+  for (const t of ["nossos planos começam a partir de R$500 mensais", "a partir de R$ 500 por mês", "a partir de R$500"]) assert.ok(!leaksPrice(t), t);
 });
 
 // Sem operação: "não quero que agende quem diz que não tem empresa ou achei que

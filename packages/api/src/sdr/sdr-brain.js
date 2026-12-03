@@ -175,7 +175,7 @@ function priceAfterBookingText(nome, { script = "" } = {}) {
 // operação sai da escuta das dores.
 function priceExplainText(nome, { callAt, slots, slotsOffered, offered = [], wnow }) {
   const oi = nome ? `Te explico o porquê ${nome}:` : "Te explico o porquê:";
-  const motivo = `${oi} a gente tem planos diferentes, a partir de R$299 mensais, e qual faz sentido pra você depende da sua operação. Por isso o valor exato a gente só fecha na conversa com o especialista, depois de ouvir o seu cenário, senão eu te passo um número que não é o seu.`;
+  const motivo = `${oi} a gente tem planos diferentes, a partir de R$500 mensais, e qual faz sentido pra você depende da sua operação. Por isso o valor exato a gente só fecha na conversa com o especialista, depois de ouvir o seu cenário, senão eu te passo um número que não é o seu.`;
   // "call" nunca chega ao lead (R-006) e "horários que te passei" é a frase
   // proibida (R-025): a repescagem escreve os horários ofertados (15/10).
   if (callAt) return `${motivo} Na nossa conversa de ${slotLabelFull(callAt, wnow)} o especialista já te mostra o plano certo e o valor.`;
@@ -217,7 +217,7 @@ function nowLabelOf(wnow) {
 // a M2 só acrescenta o DRE e os horários, a M3 só reserva. M4 é a mesma do
 // OEM (não fala de produto). O preço do Price depende do VOLUME de anúncios
 // (é o que define o pacote), e a resposta diz isso sem número nem plano.
-// 24/11 (Leo): a resposta de preço ganha a base ("a partir de R$299 mensais" +
+// 24/11 (Leo): a resposta de preço ganha a base ("a partir de R$500 mensais" +
 // garantia), nos dois roteiros e na resposta geral.
 const PRICE_BASE_SENTENCE = `Pra você ter uma base, ${PRICE_BASE}.`;
 const OEM_PRICE_TEXT = `O investimento depende da sua operação e das suas necessidades. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta os planos e valores mais adequados para o momento da sua empresa. ${PRICE_BASE_SENTENCE}`;
@@ -1233,7 +1233,7 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     // lead não quer call: gente decide. Ponte sem promessa de valor.
     if (!callAtLive && noInterestNow && askingPriceNow && !lead.sdrLog?.priceHandoffAt) {
       const iso = new Date(nowMs).toISOString();
-      await raiseAlert(repo, thread, { text: `Não quer a conversa e pede preço · o robô já passou a base (a partir de R$299 mensais + garantia); o valor exato segue só na call, assume e decide: "${String(message?.text || "").slice(0, 140)}"` });
+      await raiseAlert(repo, thread, { text: `Não quer a conversa e pede preço · o robô já passou a base (a partir de R$500 mensais + garantia); o valor exato segue só na call, assume e decide: "${String(message?.text || "").slice(0, 140)}"` });
       await stamp(lead, { handoffAt: iso, priceHandoffAt: iso, priceGuardAt: lead.sdrLog?.priceGuardAt || iso, handoffKind: "preco", handoffWhy: "não quer call e pede preço" });
       await send([priceDeferral(nome, { script: st.scripted ? st.script : "" }), priceBridgeText(nome)], { path: "preco-humano" });
       return aborted ? "abortado" : "preco-humano";
@@ -1512,7 +1512,7 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
         await stamp(lead, { priceGuardAt: lead.sdrLog?.priceGuardAt || iso, priceExplainedAt: iso });
         return "preco-explicado";
       }
-      await raiseAlert(repo, thread, { text: `Insistiu no preço ${priceAsks}x · assume a conversa: a base já foi dita (a partir de R$299 mensais + garantia); o valor exato segue só na call (planos diferentes, o certo sai da escuta das dores): "${String(message?.text || "").slice(0, 140)}"` });
+      await raiseAlert(repo, thread, { text: `Insistiu no preço ${priceAsks}x · assume a conversa: a base já foi dita (a partir de R$500 mensais + garantia); o valor exato segue só na call (planos diferentes, o certo sai da escuta das dores): "${String(message?.text || "").slice(0, 140)}"` });
       await stamp(lead, { handoffAt: iso, priceHandoffAt: iso, handoffKind: "preco" });
       await send(priceBridgeText(nome), { path: "preco-humano" });
       return "preco-humano";
@@ -1524,7 +1524,7 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     if (askingNow && !insisting && !inCallWindow && decision.acao === "responder") {
       const dito = (Array.isArray(decision.mensagens) && decision.mensagens.length ? decision.mensagens : [decision.mensagem]).join(" ");
       // (valor fora da base cai na trava de preço lá embaixo, que responde sozinha)
-      if (!/299/.test(dito) && !leaksPrice(dito)) {
+      if (!/500/.test(dito) && !leaksPrice(dito)) {
         decision.mensagens = [priceDeferral(nome, { script })]; decision.mensagem = decision.mensagens[0];
         await stamp(lead, { priceGuardAt: lead.sdrLog?.priceGuardAt || new Date(nowMs).toISOString() });
       }
