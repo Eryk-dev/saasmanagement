@@ -336,9 +336,48 @@ export function makeGoogle({ fetch: f = globalThis.fetch, clientId = "", clientS
       text,
       startTime: rec.startTime || "",
       endTime: rec.endTime || "",
-      recordingUrl: recFile ? (recFile.exportUri || `https://drive.google.com/file/d/${recFile.file}/view`) : "",
+      recordingUrl: recFile ? (recFile.exportUri || driveFileUrl(recFile.file)) : "",
+      transcriptUrl: ready.docsDestination?.exportUri || "",
       conferenceRecord: rec.name,
     };
+  }
+
+  const driveFileUrl = (fileId) => `https://drive.google.com/file/d/${fileId}/view`;
+  // Os vídeos anexados ao evento, na ordem em que o Meet anexou: sala
+  // reaproveitada numa remarcação junta mais de um, e o último é o da call
+  // que valeu.
+  const videoAttachments = (ev) => (ev?.attachments || []).filter((a) => a?.fileId && String(a.mimeType || "").startsWith("video/"));
+
+  // O VÍDEO da call (a gravação de verdade), como link do Drive, ou "". O Meet
+  // grava no Drive de quem organizou e anexa o .mp4 ao evento da agenda, só que
+  // o vídeo costuma ficar pronto DEPOIS do Doc de transcrição: o resumo sai
+  // antes, e call-summaries.js repete esta busca até achar (Leo, 03/12/2026: o
+  // link "gravação" abria só a transcrição). 1º o anexo do evento, amarrado à
+  // call certa; sem anexo, a gravação da última conferência encerrada da sala
+  // pela Meet API (ela só guarda isso por um tempo). Falha de leitura vira "":
+  // quem chama tenta de novo depois.
+  async function findRecording({ eventId = "", code = "" } = {}) {
+    let ev = eventId ? await getCalendarEvent(eventId) : null;
+    // Call organizada pela conta do responsável mora no calendário principal
+    // dele, não no calendário configurado para a conta do time.
+    if (eventId && !ev && process.env.GOOGLE_MEET_CALENDAR_ID) ev = await getCalendarEvent(eventId, "primary");
+    const video = videoAttachments(ev).pop();
+    if (video) return driveFileUrl(video.fileId);
+    if (!code) return "";
+    try {
+      const token = await accessToken();
+      const got = await f(`${MEET_URL}/spaces/${encodeURIComponent(code)}`, { headers: { authorization: `Bearer ${token}` } });
+      const space = await got.json().catch(() => ({}));
+      if (got.status >= 400 || !space.name) return "";
+      const records = await meetList("conferenceRecords", "conferenceRecords", { filter: `space.name = "${space.name}"` });
+      const last = records.filter((r) => r.endTime).sort((a, b) => String(b.endTime).localeCompare(String(a.endTime)))[0];
+      if (!last) return "";
+      const recordings = await meetList(`${last.name}/recordings`, "recordings");
+      const file = recordings.find((r) => r.driveDestination?.file)?.driveDestination;
+      return file ? (file.exportUri || driveFileUrl(file.file)) : "";
+    } catch {
+      return ""; // a Meet API não enxerga a sala (outra conta) ou a API está fora
+    }
   }
 
   // Envio de e-mail pela conta conectada (Gmail API). `gmail.send` só; a conta
@@ -482,11 +521,18 @@ export function makeGoogle({ fetch: f = globalThis.fetch, clientId = "", clientS
     }
     const text = String(await exp.text()).trim();
     if (!text) return null;
+    // `recordingUrl` é o VÍDEO quando o evento já o tem anexado. Sem vídeo
+    // ainda (o Google termina a transcrição antes), segue o Doc, como sempre
+    // foi, para o card não ficar sem link nenhum; call-summaries.js troca pelo
+    // vídeo quando ele aparece. O Doc fica sempre em `transcriptUrl`.
+    const docUrl = `https://docs.google.com/document/d/${fileId}/view`;
+    const video = videoAttachments(ev).pop();
     return {
       text,
       startTime: startIso,
       endTime: "",
-      recordingUrl: `https://docs.google.com/document/d/${fileId}/view`,
+      recordingUrl: video ? driveFileUrl(video.fileId) : docUrl,
+      transcriptUrl: docUrl,
       conferenceRecord: "",
       source: "drive",
     };
@@ -500,7 +546,7 @@ export function makeGoogle({ fetch: f = globalThis.fetch, clientId = "", clientS
     tokenSource: { getToken: () => gu.accessToken(userId), whoami: () => gu.accountFor(userId) },
   });
 
-  return { configured, connected, account, grantedScopes, authUrl, exchangeCode, accessToken, forUser, createMeetEvent, configureSpace, fetchTranscript, endActiveConference, sendGmail, gmailReady, getCalendarEvent, patchCalendarEvent, deleteCalendarEvent, fetchTranscriptFromDrive };
+  return { configured, connected, account, grantedScopes, authUrl, exchangeCode, accessToken, forUser, createMeetEvent, configureSpace, fetchTranscript, findRecording, endActiveConference, sendGmail, gmailReady, getCalendarEvent, patchCalendarEvent, deleteCalendarEvent, fetchTranscriptFromDrive };
 }
 
 // Cabeçalho de e-mail com não-ASCII (nome, assunto): codifica em MIME

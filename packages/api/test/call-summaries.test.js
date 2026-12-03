@@ -411,3 +411,97 @@ test("follow-up de um dia que JÁ PASSOU não segura o GPS (o dia sugerido volta
   assert.equal(lead.followupAt, "2099-01-05");
   assert.equal(lead.nextActionAt, "2099-01-05T03:00:00.000Z");
 });
+
+// ── O vídeo da call chega depois do resumo (03/12/2026) ──
+const DOC = "https://docs.google.com/document/d/doc1/view";
+const VIDEO = "https://drive.google.com/file/d/rec1/view";
+async function recordingRepo() {
+  const repo = makeMemRepo();
+  await repo.create("leads", { id: "le1", saas: "leverads", name: "Ana", callUrl: "https://meet.google.com/abc-defg-hij", meetEventId: "ev1", integrationCallUrl: "https://meet.google.com/int-egra-cao", integrationMeetEventId: "evInt" });
+  const act = (id, at, meta) => repo.create("activities", { id, saas: "leverads", lead: "le1", type: "system", at, text: "Resumo", meta: { event: "call_summary", summary: { resumo: "x" }, ...meta } });
+  return { repo, act };
+}
+const recordingGoogle = (videos) => {
+  const asked = [];
+  return { asked, connected: async () => true, findRecording: async (args) => { asked.push(args); return videos[args.eventId] || ""; } };
+};
+const NOW = Date.parse("2026-12-03T15:00:00Z");
+
+test("refreshRecordings: troca o Doc pelo vídeo quando o Google termina a gravação e guarda o Doc em transcriptUrl", async () => {
+  const { repo, act } = await recordingRepo();
+  await act("a-doc", "2026-12-03T13:00:00.000Z", { kind: "call", meetEventId: "ev1", recordingUrl: DOC });
+  await act("a-sem-link", "2026-12-02T20:00:00.000Z", { kind: "integracao", meetEventId: "evInt", recordingUrl: "" });
+  await act("a-ja-video", "2026-12-03T12:00:00.000Z", { kind: "call", meetEventId: "evOutro", recordingUrl: "https://drive.google.com/file/d/ok/view" });
+  await act("a-velha", "2026-11-20T12:00:00.000Z", { kind: "call", meetEventId: "evVelho", recordingUrl: DOC });
+  await repo.create("activities", { id: "a-etapa", saas: "leverads", lead: "le1", type: "stage", at: "2026-12-03T13:00:00.000Z", meta: {} });
+  const google = recordingGoogle({ ev1: VIDEO, evInt: "https://drive.google.com/file/d/recInt/view" });
+  const w = makeCallSummarizer({ repo, google, anthropic: { configured: () => false }, log: { info() {}, warn() {} } });
+
+  assert.deepEqual(await w.refreshRecordings({ now: NOW }), { pending: 2, checked: 2, found: 2 });
+  const doc = await repo.get("activities", "a-doc");
+  assert.equal(doc.meta.recordingUrl, VIDEO);
+  assert.equal(doc.meta.transcriptUrl, DOC);
+  assert.deepEqual(doc.meta.summary, { resumo: "x" }); // o resto do resumo fica como estava
+  const semLink = await repo.get("activities", "a-sem-link");
+  assert.equal(semLink.meta.recordingUrl, "https://drive.google.com/file/d/recInt/view");
+  assert.equal(semLink.meta.transcriptUrl, undefined);
+  // a sala só entra como pista quando o resumo é da call atual do lead
+  assert.deepEqual(google.asked.find((a) => a.eventId === "ev1"), { eventId: "ev1", code: "abc-defg-hij" });
+  assert.deepEqual(google.asked.find((a) => a.eventId === "evInt"), { eventId: "evInt", code: "int-egra-cao" });
+  // fora da janela de 3 dias e quem já aponta para um vídeo não são tocados
+  assert.equal((await repo.get("activities", "a-velha")).meta.recordingUrl, DOC);
+  assert.equal(google.asked.length, 2);
+  // nada mais a fazer no passe seguinte
+  assert.deepEqual(await w.refreshRecordings({ now: NOW + 600_000 }), { pending: 0, checked: 0, found: 0 });
+});
+
+test("refreshRecordings: vídeo que ainda não existe é conferido de novo só depois de meia hora", async () => {
+  const { repo, act } = await recordingRepo();
+  await act("a-doc", "2026-12-03T13:00:00.000Z", { kind: "call", meetEventId: "ev1", recordingUrl: DOC });
+  const videos = {};
+  const google = recordingGoogle(videos);
+  const w = makeCallSummarizer({ repo, google, anthropic: { configured: () => false }, log: { info() {}, warn() {} } });
+
+  assert.deepEqual(await w.refreshRecordings({ now: NOW }), { pending: 1, checked: 1, found: 0 });
+  assert.equal((await repo.get("activities", "a-doc")).meta.recordingUrl, DOC); // sem vídeo, o link de antes fica
+  videos.ev1 = VIDEO;
+  assert.deepEqual(await w.refreshRecordings({ now: NOW + 10 * 60_000 }), { pending: 1, checked: 0, found: 0 });
+  assert.deepEqual(await w.refreshRecordings({ now: NOW + 31 * 60_000 }), { pending: 1, checked: 1, found: 1 });
+  assert.equal((await repo.get("activities", "a-doc")).meta.recordingUrl, VIDEO);
+});
+
+test("refreshRecording: tenta a conta de quem organizou e depois a do time; o ensaio não grava; link que não é vídeo do Drive é recusado", async () => {
+  const { repo, act } = await recordingRepo();
+  await repo.update("leads", "le1", { meetOrganizer: "u-vini" });
+  const a = await act("a-doc", "2026-12-03T13:00:00.000Z", { kind: "call", meetEventId: "ev1", recordingUrl: DOC });
+  const order = [];
+  const team = { connected: async () => true, findRecording: async () => { order.push("time"); return VIDEO; }, forUser: () => ({ findRecording: async () => { order.push("organizador"); return ""; } }) };
+  const googleUser = { connectedFor: async (id) => id === "u-vini" };
+  const w = makeCallSummarizer({ repo, google: team, googleUser, anthropic: { configured: () => false }, log: { info() {}, warn() {} } });
+
+  assert.deepEqual(await w.refreshRecording(a, { dryRun: true }), { found: true, url: VIDEO });
+  assert.deepEqual(order, ["organizador", "time"]);
+  assert.equal((await repo.get("activities", "a-doc")).meta.recordingUrl, DOC); // ensaio
+  assert.deepEqual(await w.refreshRecording(a), { found: true, url: VIDEO });
+  assert.equal((await repo.get("activities", "a-doc")).meta.recordingUrl, VIDEO);
+
+  // um Doc devolvido no lugar do vídeo não substitui nada
+  const b = await act("a-doc2", "2026-12-03T13:10:00.000Z", { kind: "call", meetEventId: "ev1", recordingUrl: "" });
+  const soDoc = makeCallSummarizer({ repo, google: { connected: async () => true, findRecording: async () => DOC }, anthropic: { configured: () => false }, log: { info() {}, warn() {} } });
+  assert.deepEqual(await soDoc.refreshRecording(b), { found: false, reason: "no_video" });
+  // sem conta do Google conectada
+  const semConta = makeCallSummarizer({ repo, google: { connected: async () => false }, anthropic: { configured: () => false }, log: { info() {}, warn() {} } });
+  assert.deepEqual(await semConta.refreshRecording(b), { found: false, reason: "not_connected" });
+});
+
+test("resumo pelo Drive: guarda o vídeo como gravação e o Doc como transcrição", async () => {
+  const repo = makeMemRepo();
+  await repo.create("products", { id: "leverads", name: "LeverAds", funnel: [] });
+  await repo.create("leads", { id: "le1", saas: "leverads", name: "Ana", stage: "Follow-up", callUrl: "https://meet.google.com/abc-defg-hij", meetEventId: "ev1", meetScheduledAt: "2026-07-12T15:00:00.000Z" });
+  const google = { connected: async () => true, fetchTranscript: async () => null, fetchTranscriptFromDrive: async () => ({ ...TRANSCRIPT, endTime: "", source: "drive", recordingUrl: VIDEO, transcriptUrl: DOC }) };
+  const w = makeCallSummarizer({ repo, google, anthropic: makeAnthropic({ fetch: makeAnthropicFetch(), apiKey: "sk-test" }), log: { info() {}, warn() {} } });
+  assert.equal((await w.summarizeLead("le1")).ok, true);
+  const act = (await repo.list("activities")).find((x) => x.meta?.event === "call_summary");
+  assert.equal(act.meta.recordingUrl, VIDEO);
+  assert.equal(act.meta.transcriptUrl, DOC);
+});

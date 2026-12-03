@@ -7,7 +7,7 @@ import { logActivity, appointmentAt } from "../crm/lead-flow.js";
 import { syncClientPending } from "../customers/client-pending.js";
 import { kindOf } from "../crm/stages.js";
 import { followupDayOf, dayStartIso } from "../shared/followup-contacts.js";
-import { fetchRoomTranscript, keepTranscript } from "./meeting-transcripts.js";
+import { fetchRoomTranscript, keepTranscript, meetCode } from "./meeting-transcripts.js";
 
 const CLOSED_STAGE = /perdid|ganh|fechad|won|lost|cliente/i;
 
@@ -119,7 +119,10 @@ export function makeCallSummarizer({ repo, google, googleUser = null, anthropic,
       meta: {
         event: "call_summary",
         kind, // "call" (venda) | "integracao" (onboarding) — o card e a análise de pitch se orientam por isso
+        // O vídeo da call, quando já está pronto; senão o Doc da transcrição (ou
+        // nada), e refreshRecordings troca pelo vídeo quando ele aparecer.
         recordingUrl: t.recordingUrl || "",
+        transcriptUrl: t.transcriptUrl || "",
         meetEventId: lead[cfg.eventField] || "",
         temperatura: summary.temperatura || summary.sentimento || "",
         summary,
@@ -199,7 +202,84 @@ export function makeCallSummarizer({ repo, google, googleUser = null, anthropic,
     return { scanned: jobs.length, summarized: done };
   }
 
-  return { summarizeLead, tick };
+  // O VÍDEO da call fica pronto depois da transcrição: o resumo nasce com o link
+  // do Doc (ou sem link) e o card mostrava "gravação" abrindo só o texto (Leo,
+  // 03/12/2026). Este passe volta nos resumos recentes que ainda não apontam
+  // para um vídeo e troca o link quando o Google termina de processar. O Doc
+  // que estava no lugar vai para `transcriptUrl`.
+  const isVideoLink = (url) => /^https:\/\/drive\.google\.com\/file\//.test(String(url || ""));
+  // Quando cada resumo foi conferido pela última vez (em memória): sem vídeo
+  // (call não gravada, conta desconectada), a busca se repete só a cada meia
+  // hora, e não a cada passe do poller.
+  const recordingChecks = new Map();
+  const RECHECK_MS = 30 * 60_000;
+
+  // Contas que podem enxergar o evento da call: a de quem organizou (se ainda
+  // conectada) e a do time, nessa ordem.
+  async function googlesFor(lead, cfg) {
+    const list = [];
+    const org = lead?.[cfg.organizerField] || "";
+    if (org && googleUser && (await googleUser.connectedFor(org).catch(() => false))) list.push(google.forUser(googleUser, org));
+    if (await google.connected().catch(() => false)) list.push(google);
+    return list;
+  }
+
+  // Um resumo (activity call_summary): devolve { found, url } e, fora do
+  // ensaio, grava o link do vídeo. `silent`: trocar um link não precisa
+  // recarregar o cockpit de quem está com a tela aberta.
+  async function refreshRecording(activity, { dryRun = false } = {}) {
+    const meta = activity?.meta || {};
+    if (meta.event !== "call_summary" || !meta.meetEventId || isVideoLink(meta.recordingUrl)) return { found: false, reason: "skip" };
+    const lead = activity.lead ? await repo.get("leads", activity.lead) : null;
+    if (!lead) return { found: false, reason: "no_lead" };
+    const cfg = MEET_KINDS[meta.kind] || MEET_KINDS.call;
+    // A sala só serve de pista se a call do resumo ainda é a call atual do lead.
+    const code = lead[cfg.eventField] === meta.meetEventId ? meetCode(lead[cfg.urlField]) : "";
+    const clients = await googlesFor(lead, cfg);
+    if (!clients.length) return { found: false, reason: "not_connected" };
+    let url = "";
+    for (const g of clients) {
+      if (typeof g.findRecording !== "function") continue;
+      url = await g.findRecording({ eventId: meta.meetEventId, code }).catch(() => "");
+      if (url) break;
+    }
+    if (!isVideoLink(url)) return { found: false, reason: "no_video" };
+    if (dryRun) return { found: true, url };
+    // Relê antes de gravar: o `meta` da listagem pode estar velho.
+    const fresh = await repo.get("activities", activity.id);
+    if (!fresh?.meta || isVideoLink(fresh.meta.recordingUrl)) return { found: false, reason: "skip" };
+    const before = String(fresh.meta.recordingUrl || "");
+    await repo.update("activities", activity.id, {
+      meta: { ...fresh.meta, recordingUrl: url, ...(!fresh.meta.transcriptUrl && before ? { transcriptUrl: before } : {}) },
+    }, { silent: true });
+    return { found: true, url };
+  }
+
+  // Um passe: os resumos dos últimos `sinceDays` dias ainda sem vídeo, no
+  // máximo `limit` buscas no Google por vez.
+  async function refreshRecordings({ sinceDays = 3, limit = 40, now = Date.now() } = {}) {
+    const since = new Date(now - sinceDays * 86_400_000).toISOString();
+    const pending = (await repo.listWhere("activities", { type: "system", at: { gte: since } }, { fields: ["lead", "meta", "at"] }))
+      .filter((a) => a.meta?.event === "call_summary" && a.meta.meetEventId && !isVideoLink(a.meta.recordingUrl));
+    for (const [id, at] of recordingChecks) if (now - at > sinceDays * 86_400_000) recordingChecks.delete(id);
+    let checked = 0;
+    let found = 0;
+    for (const a of pending) {
+      if (checked >= limit) break;
+      if (now - (recordingChecks.get(a.id) ?? -Infinity) < RECHECK_MS) continue;
+      recordingChecks.set(a.id, now);
+      checked++;
+      try {
+        const r = await refreshRecording(a);
+        if (r.found) { found++; recordingChecks.delete(a.id); log.info?.({ lead: a.lead, kind: a.meta.kind || "call" }, "gravação da call encontrada"); }
+      } catch (err) {
+        log.warn?.({ lead: a.lead, err: err.message }, "busca da gravação da call falhou (re-tenta depois)");
+      }
+    }
+    return { pending: pending.length, checked, found };
+  }
+
+  return { summarizeLead, tick, refreshRecording, refreshRecordings };
 }
 
 // Poller de produção: a cada 10 min, single-flight, mesmo padrão do
@@ -210,7 +290,11 @@ export function startCallSummaries(repo, { google, googleUser = null, anthropic,
   const run = async () => {
     if (running) return;
     running = true;
-    try { await worker.tick(); }
+    try {
+      await worker.tick();
+      // Depois dos resumos: o vídeo das calls recentes que ainda só têm o Doc.
+      await worker.refreshRecordings();
+    }
     catch (err) { log.warn?.({ err: err.message }, "poller de resumos falhou"); }
     finally { running = false; }
   };
