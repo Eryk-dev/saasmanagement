@@ -68,7 +68,10 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
   // Horários livres pro lead como o robô os vê, sem o que OUTRO lead segura.
   async function freeFor(lead, { from = "", days = 5 } = {}) {
     const holds = await activeHolds(repo, lead.saas, { now: now() });
-    const { slots } = await slotsForLead(repo, { lead, saas: lead.saas, sdr: true, ...OFFER_HOURS, holds, days, limit: 0, ...(from ? { startDate: `${from}T00:00` } : {}) });
+    // `now: wall()`: o mesmo relógio do resto do agente. Sem isso a grade usava
+    // o relógio de verdade mesmo com um injetado, e o teste com data fixa
+    // passou a falhar no dia em que essa data chegou (03/12/2026).
+    const { slots } = await slotsForLead(repo, { lead, saas: lead.saas, sdr: true, ...OFFER_HOURS, holds, now: wall(), days, limit: 0, ...(from ? { startDate: `${from}T00:00` } : {}) });
     return slots;
   }
   const near = (slots, at, count = 3) => [...slots].sort((a, b) => Math.abs(Date.parse(a.at) - Date.parse(at)) - Math.abs(Date.parse(b.at) - Date.parse(at))).slice(0, count).map((s) => s.at).sort();

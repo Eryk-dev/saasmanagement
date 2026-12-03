@@ -87,7 +87,7 @@ export async function keepTranscript(repo, { code, kind = "", leadId = "", saas 
     text, chars: text.length,
     source: t.source === "drive" ? "drive" : "meet",
     conferenceRecord: t.conferenceRecord || "", startTime: t.startTime || "", endTime: t.endTime || "",
-    recordingUrl: t.recordingUrl || "",
+    recordingUrl: t.recordingUrl || "", transcriptUrl: t.transcriptUrl || "",
     fetchedAt: now.toISOString(), fetchedBy: by,
   };
   if (await repo.get(TRANSCRIPTS, code)) return repo.update(TRANSCRIPTS, code, doc);

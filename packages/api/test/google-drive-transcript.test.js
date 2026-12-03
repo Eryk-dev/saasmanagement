@@ -42,7 +42,9 @@ test("fetchTranscriptFromDrive: acha o Doc pelo título/horário e exporta como 
   assert.ok(t, "achou a transcrição");
   assert.ok(t.text.includes("Tania"));
   assert.equal(t.source, "drive");
+  // evento sem vídeo anexado (o Google ainda processa a gravação): o link segue sendo o Doc, e o Doc fica à parte
   assert.ok(t.recordingUrl.includes("doc1"));
+  assert.equal(t.transcriptUrl, "https://docs.google.com/document/d/doc1/view");
 
   const search = decodeURIComponent((f.calls.find((u) => u.includes("/drive/v3/files?")) || "").replace(/\+/g, "%20"));
   assert.ok(search.includes("name contains 'ranscri'"));  // só docs de transcrição
@@ -73,7 +75,9 @@ test("fetchTranscriptFromDrive: usa o anexo (Doc) do evento sem precisar buscar 
 
   const t = await g.fetchTranscriptFromDrive({ eventId: "ev1", leadName: "Tania" });
   assert.ok(t.text.includes("Tania"));
-  assert.ok(t.recordingUrl.includes("att1")); // pegou o anexo de transcrição, não a gravação
+  // o texto vem do anexo de transcrição; o link da gravação é o VÍDEO anexado, não o Doc
+  assert.equal(t.recordingUrl, "https://drive.google.com/file/d/rec1/view");
+  assert.equal(t.transcriptUrl, "https://docs.google.com/document/d/att1/view");
   assert.ok(!calls.some((u) => u.includes("/drive/v3/files?")), "não caiu na busca (usou o anexo do evento)");
 });
 
@@ -130,4 +134,70 @@ test("summarizer: Meet API vazia → usa o fallback do Drive e grava o call_summ
   const act = (await repo.list("activities")).find((a) => a.meta?.event === "call_summary");
   assert.ok(act, "activity call_summary criada a partir do Drive");
   assert.equal(act.meta.recordingUrl.includes("doc1"), true);
+});
+
+// fetch fake para a busca do vídeo: evento com os anexos dados e, na Meet API, a sala com as conferências e gravações dadas.
+function recordingFetch({ attachments = [], conferences = [], recordings = {}, event = true } = {}) {
+  const calls = [];
+  const f = async (url) => {
+    const u = String(url); calls.push(u);
+    const ok = (b) => ({ status: 200, json: async () => b, text: async () => JSON.stringify(b) });
+    if (u.includes("oauth2.googleapis.com/token")) return ok({ access_token: "at", expires_in: 3600 });
+    if (u.includes("/calendar/v3/") && u.includes("/events/")) return event ? ok({ summary: "Call LeverAds · Tania", attachments }) : { status: 404, json: async () => ({ error: { message: "Not Found" } }) };
+    if (u.includes("/v2/spaces/")) return ok({ name: "spaces/sp1" });
+    if (u.includes("/recordings")) return ok({ recordings: recordings[u.match(/conferenceRecords\/([^/]+)\/recordings/)[1]] || [] });
+    if (u.includes("/v2/conferenceRecords")) return ok({ conferenceRecords: conferences });
+    return ok({});
+  };
+  f.calls = calls;
+  return f;
+}
+const teamGoogle = async (f) => {
+  const repo = makeMemRepo();
+  await repo.create("app_config", { id: "google_oauth", refreshToken: "rt", account: "contato@uniquebox.com.br" });
+  return makeGoogle({ fetch: f, clientId: "c", clientSecret: "s", repo });
+};
+
+test("findRecording: o vídeo anexado ao evento vira o link da gravação (o último, se a sala foi reaproveitada)", async () => {
+  const f = recordingFetch({ attachments: [
+    { fileId: "doc1", title: "Tania - Transcrição", mimeType: "application/vnd.google-apps.document" },
+    { fileId: "rec-velho", title: "Tania - 10:00 - Recording", mimeType: "video/mp4" },
+    { fileId: "rec-novo", title: "Tania - 15:00 - Recording", mimeType: "video/mp4" },
+  ] });
+  const g = await teamGoogle(f);
+  assert.equal(await g.findRecording({ eventId: "ev1", code: "vam-otkm-zum" }), "https://drive.google.com/file/d/rec-novo/view");
+  assert.ok(!f.calls.some((u) => u.includes("meet.googleapis.com")), "com o anexo em mãos não consulta a Meet API");
+});
+
+test("findRecording: sem anexo no evento, usa a gravação da última conferência encerrada da sala", async () => {
+  const f = recordingFetch({
+    attachments: [{ fileId: "doc1", title: "Tania - Transcrição", mimeType: "application/vnd.google-apps.document" }],
+    conferences: [
+      { name: "conferenceRecords/antiga", endTime: "2026-07-13T15:00:00Z" },
+      { name: "conferenceRecords/ultima", endTime: "2026-07-13T19:00:00Z" },
+      { name: "conferenceRecords/aberta" },
+    ],
+    recordings: {
+      antiga: [{ state: "FILE_GENERATED", driveDestination: { file: "rec-antiga", exportUri: "https://drive.google.com/file/d/rec-antiga/view" } }],
+      ultima: [{ state: "FILE_GENERATED", driveDestination: { file: "rec-ultima", exportUri: "https://drive.google.com/file/d/rec-ultima/view" } }],
+    },
+  });
+  const g = await teamGoogle(f);
+  assert.equal(await g.findRecording({ eventId: "ev1", code: "vam-otkm-zum" }), "https://drive.google.com/file/d/rec-ultima/view");
+});
+
+test("findRecording: vídeo ainda processando, evento apagado ou Meet API fora devolvem vazio, sem lançar", async () => {
+  // gravação começou mas o arquivo ainda não existe
+  const processing = recordingFetch({ conferences: [{ name: "conferenceRecords/c1", endTime: "2026-07-13T19:00:00Z" }], recordings: { c1: [{ state: "ENDED" }] } });
+  assert.equal(await (await teamGoogle(processing)).findRecording({ eventId: "ev1", code: "vam-otkm-zum" }), "");
+  // evento apagado e sem sala para consultar
+  assert.equal(await (await teamGoogle(recordingFetch({ event: false }))).findRecording({ eventId: "ev1" }), "");
+  // a Meet API recusa (sala de outra conta)
+  const refused = async (url) => {
+    const u = String(url);
+    if (u.includes("oauth2.googleapis.com/token")) return { status: 200, json: async () => ({ access_token: "at", expires_in: 3600 }) };
+    if (u.includes("/calendar/v3/")) return { status: 200, json: async () => ({ attachments: [] }) };
+    return { status: 403, json: async () => ({ error: { message: "Permission denied" } }) };
+  };
+  assert.equal(await (await teamGoogle(refused)).findRecording({ eventId: "ev1", code: "vam-otkm-zum" }), "");
 });

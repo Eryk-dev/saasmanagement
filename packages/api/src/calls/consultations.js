@@ -135,7 +135,8 @@ export function makeConsultationSummarizer({ repo, google, anthropic, log = cons
       summary: r.summary,
       summaryDoneFor: doneFor,
       summaryAt: new Date().toISOString(),
-      ...(t.recordingUrl ? { transcriptUrl: t.recordingUrl } : {}),
+      // o Doc da transcrição: `recordingUrl` agora pode ser o vídeo da consulta
+      ...(t.transcriptUrl || t.recordingUrl ? { transcriptUrl: t.transcriptUrl || t.recordingUrl } : {}),
       ...(c.status === "scheduled" ? { status: "done" } : {}), // transcrição chegou = consulta aconteceu
     });
     return { ok: true, summary: r.summary };

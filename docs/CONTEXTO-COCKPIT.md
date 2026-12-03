@@ -1946,6 +1946,26 @@ na VPS do Hermes) ou um admin passam (`routes.cases-feed.js`, a mesma guarda de
   depois do horário dela. Nunca usar `repo.list()` nela.
 - **Teste:** `cases-feed.test.js`.
 
+**Gravação da call: o vídeo, não o Doc (03/12/2026).** O Meet grava toda call
+no Drive de quem organizou e anexa o `.mp4` ao evento da agenda, mas o vídeo
+fica pronto depois do Doc de transcrição, e o resumo sai antes.
+
+- `meta.recordingUrl` do `call_summary` é o **vídeo** (`drive.google.com/file/…`).
+  Enquanto o vídeo não existe, fica o Doc (ou vazio), como era antes. O Doc
+  fica sempre em `meta.transcriptUrl`. O CRM Lever espelha só `recordingUrl`.
+- **Busca:** `google.findRecording({ eventId, code })`: o último vídeo anexado
+  ao evento; sem anexo, a gravação da última conferência encerrada da sala.
+- **Troca:** `refreshRecordings` (`calls/call-summaries.js`) roda depois de
+  cada passe do poller de resumos: resumos dos últimos 3 dias sem vídeo, com
+  a conta de quem organizou e depois a do time, nova tentativa a cada 30 min.
+  Grava com `silent` (não recarrega as telas).
+- **Acesso:** o vídeo é privado de quem organizou a call. O cockpit só lê o
+  Drive (`drive.readonly`), não compartilha: quem mais precisa assistir
+  depende de o dono compartilhar a pasta de gravações do Meet.
+- **Histórico:** `scripts/2026-12-03-gravacao-das-calls.mjs` (ensaio por
+  padrão).
+- **Teste:** `google-drive-transcript.test.js`, `call-summaries.test.js`.
+
 **Pacotes e pedidos (20/10/2026).** Fase 2 do plano do Lever CRM, em
 `billing/bundles.js`.
 
