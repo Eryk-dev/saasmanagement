@@ -1589,7 +1589,7 @@ test("roteiro OEM · preço depois da abordagem: resposta oficial + o par de hor
   assert.equal(r, "oem-preco");
   assert.equal(fakes.calls.length, 0);
   assert.equal(fakes.sent.length, 2);
-  assert.equal(fakes.sent[0].text, "O investimento depende da sua operação e das suas necessidades. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta os planos e valores mais adequados para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$500 mensais e temos uma garantia agressiva sobre o valor de investimento.");
+  assert.equal(fakes.sent[0].text, "O investimento depende da sua operação e das suas necessidades. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta os planos e valores mais adequados para o momento da sua empresa.");
   assert.match(fakes.sent[1].text, /^Tenho agenda para amanhã às 8h ou às \d{1,2}h\. Qual funciona melhor para você\?$/);
   assert.ok((await repo.get("leads", "L1")).sdrLog.priceGuardAt);
   // Aceite + preço na mesma mensagem com horários já na mesa: o horário trava primeiro.
@@ -1674,7 +1674,7 @@ test("roteiro PRICE · preço depois da abordagem: fala do volume de anúncios, 
   assert.equal(r, "price-preco");
   assert.equal(fakes.calls.length, 0);
   assert.equal(fakes.sent.length, 2);
-  assert.equal(fakes.sent[0].text, "O investimento depende do volume de anúncios da sua operação. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta o plano mais adequado para o momento da sua empresa. Pra você ter uma base, nossos planos começam a partir de R$500 mensais e temos uma garantia agressiva sobre o valor de investimento.");
+  assert.equal(fakes.sent[0].text, "O investimento depende do volume de anúncios da sua operação. Na demonstração, nosso especialista entende melhor o seu cenário e apresenta o plano mais adequado para o momento da sua empresa.");
   assert.ok(!leaksPrice(fakes.sent[0].text), "nenhum número além da base");
   assert.match(fakes.sent[1].text, /^Tenho agenda para amanhã às 8h ou às \d{1,2}h\. Qual funciona melhor para você\?$/);
   assert.ok((await repo.get("leads", "L1")).sdrLog.priceGuardAt);
@@ -2202,6 +2202,28 @@ test("24/11 (decisão): quem diz que não tem empresa ou que achou que era traba
   await brainOf(repo2, fakes2).handleInbound({ message: { from: "5541999990000", text: "Eu não tenho empresa não" } });
   assert.equal((await repo2.get("leads", "L1")).callAt, "2026-08-20T15:00");
   assert.match((await repo2.list("wa_alerts"))[0].text, /com call marcada/);
+});
+
+// 03/12 (Eryk, depois de a Ana apontar "oem a partir de 299" e "price a partir de
+// 500" como erro): lead de OEM e de Price não ouve valor, nem a base. A resposta
+// é a copy do roteiro ("o investimento depende da sua operação…"), como era
+// antes de 24/11. A base segue só na resposta geral (LeverAds).
+test("03/12 (decisão): lead de OEM e de Price não ouve valor nenhum, nem a base; a IA que cita a base vira a copy do roteiro #R-050", async () => {
+  for (const [pain, m1, rx] of [
+    ["OEM", "Oiii Rafael, tudo bem? Com o Lever OEM você digita o código e recebe o anúncio completo. Isso ajudaria na sua operação?", /^O investimento depende da sua operação e das suas necessidades\./],
+    ["PRICE", "Oiii Rafael, tudo bem? Com o Lever Price você cadastra custo, margem e imposto uma vez. Isso ajudaria na sua operação?", /^O investimento depende do volume de anúncios da sua operação\./],
+  ]) {
+    const messages = [{ direction: "out", author: "sdr-bot", text: m1, at: ISO("2026-08-19T11:00:00Z") }, { direction: "in", text: "funciona pra quem vende em duas lojas?", at: ISO("2026-08-19T12:59:00Z") }];
+    const repo = await world({ sdrBot: V2_ENFORCE, lead: { sourcePain: pain, niche: "autopecas" }, messages });
+    const fakes = makeFakes({ decisions: [{ acao: "responder", mensagens: ["Funciona sim Rafael, e os planos começam a partir de R$500 mensais, com garantia sobre o investimento"], oferecer: false }] });
+    await brainOf(repo, fakes).handleInbound({ message: { from: "5541999990000", text: "funciona pra quem vende em duas lojas?" } });
+    const said = fakes.sent.map((x) => x.text).join(" ");
+    assert.match(fakes.sent[0].text, rx, pain);
+    assert.doesNotMatch(said, /R\$|a partir de/, pain);
+  }
+  assert.ok(leaksPrice("nossos planos começam a partir de R$500 mensais", { base: false }));
+  assert.ok(!leaksPrice("o especialista apresenta os planos e valores mais adequados para o momento da sua empresa", { base: false }));
+  assert.ok(!leaksPrice("nossos planos começam a partir de R$500 mensais"), "na resposta geral a base segue passando");
 });
 
 // Vídeo: "pode o robô mesmo enviar" (Leo, 24/11). A SDR mandava na mão "LEVER
