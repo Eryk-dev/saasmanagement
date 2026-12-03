@@ -77,6 +77,30 @@ export async function storedTranscript(repo, code, at) {
   return doc && freshFor(doc.fetchedAt, at) ? doc : null;
 }
 
+// Conversa de verdade na sala: pelo menos duas pessoas com 10 falas ou mais
+// cada. Sala vazia (só o cabeçalho do Doc) e closer esperando sozinho não são.
+export function conversationIn(text) {
+  const lines = new Map();
+  for (const m of String(text || "").matchAll(/(?:^|\n)([^:\r\n]{2,40}): /g)) lines.set(m[1], (lines.get(m[1]) || 0) + 1);
+  return [...lines.values()].filter((n) => n >= 10).length >= 2;
+}
+
+// A call de venda marcada para `at` (ISO) aconteceu? Sim só com a transcrição
+// da sala guardada, buscada depois do horário e com conversa. Call remarcada
+// leva a sala junto e o Google pode devolver a conversa da call ANTERIOR: a
+// que começou muito antes do horário, ou cujo Doc já virou resumo antes dele,
+// não é prova desta.
+export async function recordedCall(repo, lead, at) {
+  const doc = await storedTranscript(repo, meetCode(lead.callUrl), at);
+  if (!doc || !conversationIn(doc.text)) return false;
+  const when = Date.parse(at);
+  const start = Date.parse(doc.startTime || "");
+  if (Number.isFinite(start) && start < when - 3 * 3_600_000) return false;
+  if (!doc.recordingUrl) return true;
+  const acts = await repo.listWhere("activities", { lead: lead.id });
+  return !acts.some((a) => a.meta?.event === "call_summary" && a.meta?.recordingUrl === doc.recordingUrl && Date.parse(a.createdAt || "") < when);
+}
+
 // Grava (ou regrava) a transcrição de uma sala. `by` diz quem buscou: "resumo"
 // (o resumo automático) ou "agente" (a rota do agente Cases).
 export async function keepTranscript(repo, { code, kind = "", leadId = "", saas = "", eventId = "", t, by = "", now = new Date() }) {
