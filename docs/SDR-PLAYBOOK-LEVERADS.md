@@ -563,7 +563,7 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 ### R-116 · Resgate de no-show só de furo real
 
 - Origem: 2026-08-22, Leo (#733; furo real #1112/#1114 (30/09-01/10); 2ª tentativa #802)
-- Regra: Card em No show recebe "passei no horário e não te encontrei" uma vez por movimento, só depois de 20 minutos do horário, e nunca quando: a call aconteceu (resumo), o lead disse que entrou, o card foi movido mais de 24h depois, o lead avisou antes que não vinha (aí o texto não diz "não te encontrei") ou o lead disse não / sem interesse depois do furo (gente decide; 28/10, Sirlene). Sem resposta em 24h, 2ª tentativa com horários concretos (dia útil, na janela do closer — R-123); quem respondeu ou remarcou não recebe.
+- Regra: Card em No show recebe "passei no horário e não te encontrei" uma vez por movimento, só depois de 20 minutos do horário, e nunca quando: a call aconteceu (resumo, ou a sala tem transcrição guardada com conversa; 03/12, Odair, Fábio e Marcelo), o lead disse que entrou, o card foi movido mais de 24h depois, o lead avisou antes que não vinha (aí o texto não diz "não te encontrei") ou o lead disse não / sem interesse depois do furo (gente decide; 28/10, Sirlene). Sem resposta em 24h, 2ª tentativa com horários concretos (dia útil, na janela do closer — R-123); quem respondeu ou remarcou não recebe.
 - Vale em: estados todos; roteiro todos; executada por flow, alerta
 
 ### R-117 · Call vencida com o lead de volta: agenda e remarca

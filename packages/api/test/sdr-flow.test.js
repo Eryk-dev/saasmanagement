@@ -876,6 +876,60 @@ test("lead que avisou que entrou na conversa não leva 'não te encontrei' #R-11
   assert.equal((await repo.get("leads", "L1")).sdrLog.noshowVia, "skip:na-conversa");
 });
 
+// 03/12 (Odair, Fábio, Marcelo): fizeram a call, o card foi pra No show por quem
+// não estava na sala e o robô mandou "não te encontrei". A transcrição da sala
+// já estava guardada (o resumo não saiu: a call remarcada herdou a sala).
+const TALK = (a, b, n) => "Call Leverads · Odair\r\nParticipantes\r\n" + [a, b].filter(Boolean).join(", ") + "\r\nTranscrição\r\n"
+  + Array.from({ length: n }, (_, i) => `${a}: fala ${i}` + (b ? `\r\n${b}: resposta ${i}` : "")).join("\r\n");
+async function noShowWithRoom({ text, recordingUrl = "https://docs.google.com/document/d/novo/view", fetchedAt = ISO("2026-08-19T13:10:00Z"), activities = [] }) {
+  const repo = await world({
+    leads: [{ id: "L1", name: "Odair", phone: "41999990000", stage: "No show", stageSince: ISO("2026-08-19T14:40:00Z"), callAt: "2026-08-19T09:00",
+      callUrl: "https://meet.google.com/qyt-skuy-wfz", callSummaryFor: "ev1", callSummaryAt: ISO("2026-08-18T15:00:00Z"), createdAt: ISO("2026-08-10T10:00:00Z") }],
+    threads: [{ id: "5541999990000", phone: "5541999990000", leadId: "L1", saas: "leverads" }],
+  });
+  await repo.create("meeting_transcripts", { id: "qyt-skuy-wfz", kind: "call", lead: "L1", text, chars: text.length, source: "drive",
+    startTime: "2026-08-19T09:00:00-03:00", recordingUrl, fetchedAt, fetchedBy: "agente" });
+  for (const a of activities) await repo.create("activities", { lead: "L1", type: "system", ...a });
+  return repo;
+}
+
+test("call com transcrição guardada e conversa não leva 'não te encontrei': alerta pro time conferir a etapa #R-116", async () => {
+  const nowRef = { t: new Date("2026-08-19T15:00:00Z") };
+  const repo = await noShowWithRoom({ text: TALK("Eduardo AE", "D'Castro Motoparts", 40) });
+  const wa = makeWa({ approved: ["sdr_resgate_noshow"] });
+  await runner(repo, wa, nowRef).tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal((await repo.get("leads", "L1")).sdrLog.noshowVia, "skip:gravacao");
+  assert.match((await repo.list("wa_alerts"))[0].text, /gravação com conversa/);
+});
+
+test("closer sozinho na sala, sala vazia ou transcrição buscada antes do horário não são prova: o resgate sai #R-116", async () => {
+  const nowRef = { t: new Date("2026-08-19T15:00:00Z") };
+  for (const room of [
+    { text: TALK("Ricardo Hess AE", "", 80) },
+    { text: TALK("Vinicius AE", "", 0) },
+    { text: TALK("Leonardo Parra", "Vitor AE", 3) },
+    { text: TALK("Eduardo AE", "D'Castro Motoparts", 40), fetchedAt: ISO("2026-08-18T15:00:00Z") },
+  ]) {
+    const repo = await noShowWithRoom(room);
+    const wa = makeWa({ approved: ["sdr_resgate_noshow"] });
+    await runner(repo, wa, nowRef).tick();
+    assert.equal(wa.sent.length, 1, JSON.stringify(room).slice(0, 80));
+    assert.match((await repo.get("leads", "L1")).sdrLog.noshowVia, /^(text|template)$/);
+  }
+});
+
+test("call remarcada na mesma sala: a conversa que já virou resumo antes do horário é da call anterior, o resgate sai #R-116", async () => {
+  const nowRef = { t: new Date("2026-08-19T15:00:00Z") };
+  const repo = await noShowWithRoom({
+    text: TALK("Eduardo AE", "D'Castro Motoparts", 40), recordingUrl: "https://docs.google.com/document/d/antigo/view",
+    activities: [{ id: "A1", meta: { event: "call_summary", recordingUrl: "https://docs.google.com/document/d/antigo/view" }, createdAt: ISO("2026-08-18T15:00:00Z") }],
+  });
+  const wa = makeWa({ approved: ["sdr_resgate_noshow"] });
+  await runner(repo, wa, nowRef).tick();
+  assert.equal(wa.sent.length, 1);
+});
+
 test("card movido pra No show mais de 24h depois do horário é limpeza de pipeline: sem resgate, sem alerta #R-116", async () => {
   const nowRef = { t: new Date("2026-08-19T13:00:00Z") };
   const since = ISO("2026-08-19T12:30:00Z");

@@ -43,6 +43,7 @@ import { offerLine, NO_SLOT_TEXT } from "./sdr-offer.js";
 import { readFile } from "node:fs/promises";
 import { SDR_TEMPLATES } from "./sdr-templates.leverads.js";
 import { runAgentTouches, inReactivation, releaseAgentClaims, releasedFireMs, touchPlan, agentHeld } from "./sdr-agent-touch.js";
+import { recordedCall } from "../calls/meeting-transcripts.js";
 
 export const SDR_AUTHOR = "sdr-bot";
 const HOUR = 3_600_000, MIN = 60_000;
@@ -1650,8 +1651,14 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           // No show mais de 24h DEPOIS do horário é limpeza de pipeline (lote
           // de 23/09: Eduardo 6 dias, Valdir 5, Shalom 5…), não o furo de
           // agora — "passei no horário" seria mentira.
+          // 03/12: A SALA TEM GRAVAÇÃO COM CONVERSA. Odair, Fábio e Marcelo
+          // fizeram a call (39 a 57 mil caracteres de transcrição guardada) e
+          // receberam "não te encontrei": o card foi pra No show por quem não
+          // estava na sala, e o resumo não saiu porque a call remarcada herdou
+          // a sala (o resumo é um por sala). A transcrição é a prova.
           const summaryMs = Date.parse(lead.callSummaryAt || "");
-          const callHappened = (!!lead.callSummaryFor && lead.callSummaryFor === lead.callAt)
+          const recorded = Number.isFinite(callMs) && await recordedCall(repo, lead, brtToIso(lead.callAt)).catch(() => false);
+          const callHappened = recorded || (!!lead.callSummaryFor && lead.callSummaryFor === lead.callAt)
             || (Number.isFinite(summaryMs) && Number.isFinite(callMs) && summaryMs > callMs);
           const inCallAfter = Number.isFinite(callMs) && msgs.some((m) => m.direction === "in" && Date.parse(m.at || 0) > callMs - 15 * MIN
             && IN_CALL_RX.test(norm(m.transcript || m.text || "")) && !/\bnao\b/.test(norm(m.transcript || m.text || "")));
@@ -1663,9 +1670,9 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
             && Date.parse(m.at || 0) > callMs - 3 * HOUR && Date.parse(m.at || 0) < callMs + 30 * MIN
             && RESCHEDULE_RX.test(norm(m.transcript || m.text || "")));
           if (callHappened || inCallAfter || lateMove || askedBefore) {
-            const via = callHappened ? "skip:resumo" : inCallAfter ? "skip:na-conversa" : lateMove ? "skip:tarde" : "skip:remarcacao";
+            const via = recorded ? "skip:gravacao" : callHappened ? "skip:resumo" : inCallAfter ? "skip:na-conversa" : lateMove ? "skip:tarde" : "skip:remarcacao";
             if (thread && (callHappened || inCallAfter)) {
-              const why = callHappened ? "a call tem resumo" : "o lead disse que entrou na conversa";
+              const why = recorded ? "a sala tem gravação com conversa" : callHappened ? "a call tem resumo" : "o lead disse que entrou na conversa";
               await raiseAlert(repo, thread, { text: `Card em No show, mas ${why} · confere a etapa (o robô não mandou resgate)` }).catch(() => {});
             }
             await stampLog(lead, { noshowFor: lead.stageSince, noshowVia: via });
@@ -1737,6 +1744,11 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
             windowOpen = windowOpenAt(msgs, nowMs);
           }
           if (!quiet) { await stampLog(lead, { noshow2For: lead.stageSince, noshow2Via: "skip" }); continue; }
+          // A transcrição chegou depois do 1º resgate: a call aconteceu, a 2ª não sai.
+          if (lead.callAt && await recordedCall(repo, lead, brtToIso(lead.callAt)).catch(() => false)) {
+            await stampLog(lead, { noshow2For: lead.stageSince, noshow2Via: "skip:gravacao" });
+            continue;
+          }
           const nome = greetName(lead.name);
           const to = thread?.phone || phone;
           try {
