@@ -7,6 +7,7 @@ import { AvisoTopo } from "../components/story.jsx";
 import { FunnelLadder } from "../charts.jsx";
 import { useActiveSaas } from "../lib/workspace.js";
 import { usePeriod } from "../components/period-picker.jsx";
+import { InstallFunnelLive } from "./elo-install-funnel.jsx";
 
 // Análise do App — a leitura de performance do Elo (B2C self-serve): aqui não
 // existe pipeline de vendas, então o "funil" é o do produto — checkout web
@@ -124,6 +125,12 @@ function EloAppScreen() {
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, overflow: "auto" }}>
       {head}
       <div style={{ padding: "16px var(--pad-x) 56px", display: "flex", flexDirection: "column", gap: 16 }}>
+
+        {/* Funil de instalação ao vivo (04/12): com anúncio rodando direto pra
+            loja, a pergunta do dia é "quantos instalaram e até onde foram". Tem
+            janela própria (hoje, 24 h, 7 e 30 dias) e se atualiza sozinho; o
+            resto da tela segue o filtro do topo. */}
+        <InstallFunnelLive />
 
         {/* ── O aviso primeiro, a história depois (14/09) ──────────────────
             A tela abria com cinco números de peso igual e o funil (que é a

@@ -1956,6 +1956,54 @@ try {
     failed++;
   }
 
+  // ── Funil de instalação ao vivo do Elo (04/12) ─────────────────────────
+  // O bloco busca os dados num efeito, que não roda aqui: `initial` entrega a
+  // resposta da API pronta pra validar o caminho de render de cada estado.
+  try {
+    const has = (name, html, must) => { if (!html.includes(must)) throw new Error(`${name} não contém "${must}"`); };
+    const hasNot = (name, html, must) => { if (html.includes(must)) throw new Error(`${name} não devia conter "${must}"`); };
+    const R = (el) => renderToString(wrap(el));
+    const { InstallFunnelLive } = await server.ssrLoadModule("/src/screens/elo-install-funnel.jsx");
+    const diaUm = {
+      configured: true, granularity: "hour", hours: 0,
+      meta_sync: { last_ok_at: new Date(Date.now() - 4 * 60_000).toISOString(), last_error: null },
+      meta_totals: [
+        { platform: "android", spend: 6.48, impressions: 496, link_clicks: 6, installs: 2 },
+        { platform: "ios", spend: 10.15, impressions: 1175, link_clicks: 6, installs: 0 },
+        { platform: "site", spend: 28.97, impressions: 359, link_clicks: 6, installs: 0 },
+      ],
+      meta_ads: [
+        { platform: "android", campaign_name: "elo-app-android", ad_name: "ad002-seis-mil-degraus", spend: 0.87, impressions: 86, link_clicks: 2, installs: 1 },
+        { platform: "site", campaign_name: "elo-vendas", ad_name: "ad005-aula-de-pintura", spend: 9, impressions: 100, link_clicks: 2, installs: 0 },
+      ],
+      meta_series: [{ b: "2026-12-04T12:00", platform: "android", installs: 1 }, { b: "2026-12-04T13:00", platform: "android", installs: 1 }],
+      app_db: { new_users: 2, started: 2, joined_by_invite: 0, answered: 0, partner_joined: 0, subscribed: 0 },
+      app_events: [],
+    };
+    const html = R(React.createElement(InstallFunnelLive, { initial: { data: diaUm } }));
+    for (const t of ["Instalações ao vivo", "Meta atualizada há 4 min", "Hoje", "Android", "iPhone", "toques no botão",
+      "instalações", "ad002-seis-mil-degraus", "Por instalação", "depois de instalar", "versão 1.1.1"]) has("funil de instalação", html, t);
+    hasNot("funil de instalação sem passos do app", html, "gravado pelo app");
+
+    const comApp = R(React.createElement(InstallFunnelLive, { initial: { data: {
+      ...diaUm,
+      meta_sync: { last_ok_at: null, last_error: "meta 400 código 17: limite de chamadas" },
+      app_events: [{ platform: "android", installs: 3, updates: 1, onboarding_2: 3, onboarding_3: 2, started: 2, joined_by_invite: 0, answered: 1, invite_sent: 1, paywall_seen: 1, subscribe_tapped: 0, purchase_done: 0, purchase_failed: 0 }],
+    } } }));
+    for (const t of ["gravado pelo app", "abriram o app", "viram os planos", "A última busca na Meta falhou", "1 enviou convite", "1 atualizou o app (não é instalação)"]) has("funil com passos do app", comApp, t);
+    hasNot("funil: convite não é degrau", comApp, "enviaram convite");
+
+    has("funil carregando", R(React.createElement(InstallFunnelLive, {})), "carregando…");
+    if (R(React.createElement(InstallFunnelLive, { initial: { data: { configured: false } } })).includes("Instalações ao vivo")) {
+      throw new Error("sem a integração do banco do Elo o bloco some (a tela já explica o que falta)");
+    }
+    has("funil com erro", R(React.createElement(InstallFunnelLive, { initial: { error: "falhou" } })), "tenta de novo sozinha");
+    console.log("✓ elo-install-funnel");
+  } catch (err) {
+    console.error(`✗ elo-install-funnel: ${err.message}`);
+    failed++;
+  }
+
   // ── As peças de história (components/story.jsx, 14/09) ──────────────────
   // O que as telas passam a compartilhar: aviso com prazo, corrente, funil,
   // barra de composição, ⓘ e a barra de filtros. Aqui se garante o que as

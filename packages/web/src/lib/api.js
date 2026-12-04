@@ -180,6 +180,8 @@ export const api = {
   get: (collection, id) => req("GET", `/api/${collection}/${id}`),
   // Análises do Elo App (produto B2C) + beacon das landing pages (elo.js).
   eloOverview: (days) => req("GET", `/api/elo/overview${days ? `?days=${days}` : ""}`),
+  // Funil de instalação ao vivo: janela em horas ("0" = hoje, desde a meia-noite).
+  eloInstallFunnel: (hours) => req("GET", `/api/elo/install-funnel?hours=${encodeURIComponent(hours ?? "0")}`),
   lpSummary: (saas, days) => req("GET", `/api/lp/summary?saas=${encodeURIComponent(saas || "elo")}${days ? `&days=${days}` : ""}`),
   create: (collection, obj) => req("POST", `/api/${collection}`, obj),
   update: (collection, id, patch) => req("PATCH", `/api/${collection}/${id}`, patch),

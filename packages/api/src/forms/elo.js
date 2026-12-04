@@ -46,8 +46,18 @@ const configured = () => Boolean(process.env.ELO_DB_URL);
 // tabelas do app, então a janela não pode crescer sem limite.
 const clampDays = (q) => Math.min(365, Math.max(7, Number(q) || 30));
 
+// Janela do funil de instalação em HORAS (a tela é "ao vivo", então a unidade é
+// menor que a das outras). 0 quer dizer "hoje": a função do banco conta desde a
+// meia-noite no fuso da conta de anúncios, pra bater com o "hoje" do Gerenciador
+// de Anúncios da Meta. Valor inválido cai em 24 h; teto de 90 dias.
+export function clampHours(q) {
+  const n = Math.round(Number(q));
+  if (q === undefined || q === null || q === "" || !Number.isFinite(n)) return 24;
+  return Math.min(24 * 90, Math.max(0, n));
+}
+
 // As funções são as ÚNICAS coisas que a cockpit_reader alcança no banco do Elo.
-const ELO_FNS = new Set(["elo_overview", "elo_lp_conversions"]);
+const ELO_FNS = new Set(["elo_overview", "elo_lp_conversions", "elo_install_funnel"]);
 
 // Página de entrada de cada funil da DM (page normalizada do beacon).
 export function isFunnelEntry(funnel, page) {
@@ -62,12 +72,15 @@ export function registerEloRoutes(app, repo, opts = {}) {
   // Cache curto por (função, janela): a tela re-pede a cada troca de período e
   // o SSE de escritas do cockpit não invalida nada aqui (dados vêm de fora).
   const CACHE_MS = opts.cacheMs ?? 60_000;
+  // O funil de instalação é acompanhado ao vivo (a tela repete o pedido sozinha):
+  // cache bem mais curto, só pra várias abas abertas não baterem no banco juntas.
+  const LIVE_CACHE_MS = opts.liveCacheMs ?? 15_000;
   const cache = new Map();
-  async function callFn(fn, days) {
+  async function callFn(fn, days, ttl = CACHE_MS) {
     if (!ELO_FNS.has(fn)) throw new Error(`função desconhecida: ${fn}`);
     const key = `${fn}:${days}`;
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+    if (hit && Date.now() - hit.at < ttl) return hit.data;
     const { rows } = await getEloPool().query(`select analytics.${fn}($1)::text as j`, [days]);
     const data = JSON.parse(rows[0]?.j || "null");
     cache.set(key, { at: Date.now(), data });
@@ -82,6 +95,21 @@ export function registerEloRoutes(app, repo, opts = {}) {
       return { configured: true, ...(await callFn("elo_overview", days)) };
     } catch (err) {
       req.log.error({ err }, "elo_overview falhou");
+      return reply.code(UPSTREAM_FAILED).send({ error: "O banco do Elo não respondeu — tente de novo em instantes." });
+    }
+  });
+
+  // Funil de instalação ao vivo (topo da tela "Análise do App"): anúncio →
+  // toque no botão → instalação (números da Meta, que o banco do Elo busca a
+  // cada 10 min) e, dali em diante, até onde cada instalação foi dentro do app
+  // (passos que o próprio app grava). Tudo agregado, sem PII.
+  app.get("/api/elo/install-funnel", async (req, reply) => {
+    if (!configured()) return { configured: false };
+    const hours = clampHours(req.query?.hours);
+    try {
+      return { configured: true, ...(await callFn("elo_install_funnel", hours, LIVE_CACHE_MS)) };
+    } catch (err) {
+      req.log.error({ err }, "elo_install_funnel falhou");
       return reply.code(UPSTREAM_FAILED).send({ error: "O banco do Elo não respondeu — tente de novo em instantes." });
     }
   });
