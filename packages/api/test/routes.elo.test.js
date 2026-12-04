@@ -93,11 +93,34 @@ test("visão do app sem ELO_DB_URL responde configured:false", async () => {
   assert.deepEqual(res.json(), { configured: false });
 });
 
+test("funil de instalação sem ELO_DB_URL responde configured:false", async () => {
+  const { app } = await buildApp();
+  const res = await app.inject({ method: "GET", url: "/api/elo/install-funnel?hours=0" });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { configured: false });
+});
+
+test("janela do funil de instalação: 0 é hoje, inválido vira 24 h, teto de 90 dias", async () => {
+  const { clampHours } = await import("../src/forms/elo.js");
+  assert.equal(clampHours("0"), 0, "0 = hoje (desde a meia-noite)");
+  assert.equal(clampHours("24"), 24);
+  assert.equal(clampHours("168"), 168);
+  assert.equal(clampHours(undefined), 24);
+  assert.equal(clampHours(""), 24);
+  assert.equal(clampHours("abc"), 24);
+  assert.equal(clampHours("-5"), 0);
+  assert.equal(clampHours("999999"), 24 * 90);
+});
+
 test("beacon grava funil (f) e palavra (utm_content) normalizados", async () => {
   const { app, repo } = await buildApp();
   await app.inject({ method: "POST", url: "/public/lp/events", payload: view({ page: "/lp/m3/", f: "LP", utm_content: "Ciume" }) });
   await app.inject({ method: "POST", url: "/public/lp/events", payload: view({ session: "x", f: "tiktok", utm: { source: "instagram", content: "com espaço" } }) });
-  const [a, b] = await repo.list("lp_events");
+  // O id do evento é aleatório e o repo de teste lista por id: achar cada um
+  // pela sessão (pegar pela posição falhava em metade das execuções).
+  const events = await repo.list("lp_events");
+  const a = events.find((e) => e.session === "s1");
+  const b = events.find((e) => e.session === "x");
   assert.equal(a.funnel, "lp");
   assert.equal(a.utm.content, "ciume");
   assert.equal(b.funnel, undefined, "funil fora do enum é descartado");
