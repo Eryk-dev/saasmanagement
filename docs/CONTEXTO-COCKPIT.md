@@ -1878,6 +1878,35 @@ Lever CRM.
   o `autoLeadOwner` passa a vez entre os SDRs presentes (pula `awayUntil` no
   futuro e inativos; estado em `app_config/lead_rr_<saas>`). Sem a opção,
   continua escolhendo só quando há um SDR.
+- **SDR de quem agendou (07/12/2026):** quem leva o card para a etapa de call
+  vira o SDR (`owner`) dele. A regra mora no `applyStageMove`
+  (`crm/lead-flow.js`, `schedulerSdr`), por onde passam o robô (`bookCall`), a
+  tela e a API.
+  - **Robô:** a call marcada pelo robô (autor `sdr-bot`) deixa o lead com o
+    usuário `robo-sdr`, o "Robô SDR" (`shared/sdr-bot-user.js`). A migração
+    `ensureSdrBotUser` cria esse usuário sem senha e sem papel: não loga, não
+    entra no rodízio de leads novos nem em picker de SDR. O id é diferente do
+    autor interno de propósito: muito código separa gente de robô por "o autor
+    é um usuário?", e um usuário `sdr-bot` faria o robô ler as próprias
+    mensagens como de humano. Sem o usuário na base, o robô não troca o SDR.
+  - **Gente:** só quem tem o papel `sdr` no produto do lead (a régua do
+    `autoLeadOwner`). Closer que marca a própria call não vira SDR.
+  - **`owner` no corpo do PATCH vence.** É como o CRM novo (LeverCRM) manda o
+    SDR escolhido no "Agendar call": a chave dele chega com autor `api`, que
+    não assume nada sozinho.
+  - **Remarcar na mesma etapa não troca o SDR.** No-show remarcado só pelo
+    horário volta para a etapa de call e aí vale a regra.
+  - **O "Robô SDR" não atende fila** (`humanOwnerOf`): em etapa de SDR (No
+    show, Qualificando depois de desmarcar) o card vale como card sem dono na
+    conversa do WhatsApp (`thread-owner.js`), no Meu dia (`today.jsx`) e nos
+    avisos (closer, senão o dono humano). O robô fala como a persona dele
+    (`leadPersona`, `sdr-flow.js`), nunca como "Robô", e o lead indicado por
+    um card do robô nasce com o SDR do rodízio.
+  - **Placar e remuneração seguem o `owner`:** a call do robô e a venda dela
+    passam a contar para o "Robô SDR", que ganha um card de SDR, e deixam de
+    contar para a SDR que tinha recebido o lead. Vale daí em diante; nada do
+    que já estava marcado foi reescrito.
+  - Teste: `sdr-de-quem-agendou.test.js` e os casos de `sdr-brain.test.js`.
 - **Tags:** `lead.tags`, em minúsculas, até 12. A busca do Pipeline casa as
   tags, e `#tag` filtra só por tag.
 - **Versões da proposta** (`proposals/proposal-versions.js`): o

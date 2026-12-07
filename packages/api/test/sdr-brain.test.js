@@ -504,6 +504,55 @@ test("agendar com horário da lista: card vai pra etapa de call pelo caminho can
   assert.deepEqual(fakes.meets, ["L1"]);
 });
 
+// SDR de quem agendou (Leo, 07/12/2026): a call marcada pelo robô deixa o lead
+// com o "Robô SDR" de dono, pra separar o que o robô agenda do que a Manuela e a
+// Ana agendam ligando.
+const TIME_COM_ROBO = [
+  { id: "ana", name: "Ana", roles: ["sdr"] },
+  { id: "sdr", name: "Manuela", roles: ["sdr"] },
+  { id: "pl", name: "Jonathan", roles: ["closer"], compLevel: 2 },
+  { id: "robo-sdr", name: "Robô SDR", roles: [], bot: true },
+];
+
+test("agendar pelo robô: o SDR (owner) do lead passa a ser o Robô SDR; a remarcação na mesma etapa não mexe no SDR", async () => {
+  const repo = await world({ users: TIME_COM_ROBO, lead: { owner: "ana" }, messages: [{ direction: "in", text: "pode ser 9h", at: ISO("2026-08-19T12:59:00Z") }] });
+  const fakes = makeFakes({ decisions: [{ acao: "agendar", horario: SLOT1 }] });
+  assert.equal(await brainOf(repo, fakes).handleInbound(INBOUND), "agendar");
+  let lead = await repo.get("leads", "L1");
+  assert.equal(lead.stage, "Call agendada");
+  assert.equal(lead.owner, "robo-sdr");
+  // a activity segue com o autor interno do robô: é por ele que os placares separam robô de gente
+  assert.equal((await repo.list("activities")).find((a) => a.type === "stage").author, "sdr-bot");
+  // alguém do time trocou o SDR na mão depois: o robô remarcando (mesma etapa) não toma o card de volta
+  await repo.update("leads", "L1", { owner: "sdr" });
+  lead = await repo.get("leads", "L1");
+  await bookCall(repo, { lead, product: await repo.get("products", "leverads"), at: "2026-08-21T10:00", closer: "pl", now: NOW });
+  lead = await repo.get("leads", "L1");
+  assert.equal(lead.callAt, "2026-08-21T10:00");
+  assert.equal(lead.owner, "sdr");
+});
+
+test("agendar pelo robô sem o usuário do Robô SDR na base: o SDR do lead fica como estava", async () => {
+  const repo = await world({ messages: [{ direction: "in", text: "pode ser 9h", at: ISO("2026-08-19T12:59:00Z") }] });
+  const fakes = makeFakes({ decisions: [{ acao: "agendar", horario: SLOT1 }] });
+  assert.equal(await brainOf(repo, fakes).handleInbound(INBOUND), "agendar");
+  const lead = await repo.get("leads", "L1");
+  assert.equal(lead.stage, "Call agendada");
+  assert.equal(lead.owner, "sdr");
+});
+
+test("card com o Robô SDR de dono: a IA responde em nome da persona do robô, nunca de \"Robô\" #R-001", async () => {
+  const repo = await world({
+    users: TIME_COM_ROBO.filter((u) => u.id !== "ana"),
+    lead: { owner: "robo-sdr", stage: "Call agendada", callAt: SLOT1, closer: "pl" },
+    messages: [{ direction: "in", text: "como funciona a demonstração?", at: ISO("2026-08-19T12:59:00Z") }],
+  });
+  const fakes = makeFakes({ decisions: [{ acao: "responder", mensagem: "Na call o especialista te mostra ao vivo." }] });
+  await brainOf(repo, fakes).handleInbound({ message: { from: "5541999990000", text: "como funciona a demonstração?" } });
+  assert.equal(fakes.calls.length, 1);
+  assert.equal(fakes.calls[0].sdrName, "Manuela");
+});
+
 test("agendar com horário INVENTADO: nada é marcado, re-oferta determinística #R-020", async () => {
   const repo = await world({ messages: [{ direction: "in", text: "pode ser 9h", at: ISO("2026-08-19T12:59:00Z") }] });
   const fakes = makeFakes({ decisions: [{ acao: "agendar", horario: "2026-08-19T09:00" }] });

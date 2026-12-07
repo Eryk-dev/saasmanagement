@@ -12,6 +12,7 @@ import { removePlanHistory } from "../billing/plan-history.js";
 import { cancelLeadOnboardings } from "../customers/onboardings.js";
 import { followupDayOf, todayBrt, dayStartIso, followupStepOf, firstFollowupDay, nextFollowupDay, FOLLOWUP_STEPS } from "../shared/followup-contacts.js";
 import { loadFollowupContacts } from "./followup-config.js";
+import { SDR_BOT_AUTHOR, SDR_BOT_USER } from "../shared/sdr-bot-user.js";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -62,6 +63,22 @@ async function nextInRotation(repo, saas, sdrs, now) {
   if (state) await repo.update("app_config", key, { last: pick.id, at }, { silent: true });
   else await repo.create("app_config", { id: key, last: pick.id, at });
   return pick.id;
+}
+
+// SDR DE QUEM AGENDOU (Leo, 07/12/2026): quem leva o card pra etapa de call
+// vira o SDR (owner) dele. O robô (autor "sdr-bot") entra como a pessoa "Robô
+// SDR" (shared/sdr-bot-user.js), e só se o usuário dele existe: sem ele o owner
+// apontaria pra ninguém. Gente só com o papel de SDR no produto do lead, a
+// mesma régua do autoLeadOwner: closer que marca a própria call não vira SDR.
+// Devolve "" quando ninguém assume (autor "api"/"system", closer, admin).
+export async function schedulerSdr(repo, { author = "", saas = "" } = {}) {
+  try {
+    if (author === SDR_BOT_AUTHOR) return (await repo.get("users", SDR_BOT_USER)) ? SDR_BOT_USER : "";
+    if (!author || author === SDR_BOT_USER) return "";
+    const user = await repo.get("users", author);
+    const isSdr = Array.isArray(user?.roles) && user.roles.includes("sdr") && (!user.saas || user.saas === saas);
+    return isSdr ? user.id : "";
+  } catch { return ""; }
 }
 
 export async function logActivity(repo, { saas = "", lead = "", type = "note", text = "", meta = {}, author = "system", at } = {}) {
@@ -329,6 +346,14 @@ export async function applyStageMove(repo, { lead, toStage, patch = {}, author =
         if (integrators.length === 1) out.integrator = integrators[0].id;
       } catch { /* atribuição é conveniência: nunca bloqueia o movimento */ }
     }
+  }
+  // Entrou na etapa de call: o SDR passa a ser quem agendou (schedulerSdr).
+  // `owner` explícito no PATCH vence: é como o CRM novo manda o SDR escolhido
+  // no "Agendar call", já que a chave dele chega aqui com autor "api".
+  // Remarcar na mesma etapa não passa por aqui, então não troca o SDR.
+  if (kind === "call" && patch.owner === undefined) {
+    const sdr = await schedulerSdr(repo, { author, saas: lead.saas || "" });
+    if (sdr && sdr !== lead.owner) out.owner = sdr;
   }
   try {
     await logActivity(repo, {

@@ -17,6 +17,7 @@ import { upsertNotification } from "../tasks/tasks-core.js";
 import { kindOf } from "../crm/stages.js";
 import { createFollowup } from "./cs-followups.js";
 import { financialStatusOf } from "./lifecycle.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -112,7 +113,7 @@ async function expiringOffers(repo, out, { now, leads }) {
     const l = leads.get(p.lead);
     if (!l) continue;
     await notify(repo, out, {
-      user: l.closer || l.owner, type: "offer_expiring", taskTitle: l.name || "", saas: l.saas || "", key: `offer:${p.id}:${p.state.validUntil}`,
+      user: l.closer || humanOwnerOf(l), type: "offer_expiring", taskTitle: l.name || "", saas: l.saas || "", key: `offer:${p.id}:${p.state.validUntil}`,
       text: `A proposta de ${l.name || "lead"} vence amanhã: confirme a decisão ou renove a validade`,
       link: { screen: "pipeline", lead: l.id },
     });
@@ -127,7 +128,7 @@ async function leadSla(repo, out, { now, leads }) {
     const due = Date.parse(l.nextActionAt || "");
     if (kind === "novo" && Number.isFinite(due) && due < now && now - due < 7 * DAY) {
       await notify(repo, out, {
-        user: l.owner, type: "lead_first_touch_late", taskTitle: l.name || "", saas: l.saas || "", key: `firsttouch:${l.id}:${l.nextActionAt}`,
+        user: humanOwnerOf(l), type: "lead_first_touch_late", taskTitle: l.name || "", saas: l.saas || "", key: `firsttouch:${l.id}:${l.nextActionAt}`,
         text: `${l.name || "Lead novo"} está sem 1º contato e o prazo venceu há ${Math.max(1, Math.round((now - due) / HOUR))} h`,
         link: { screen: "pipeline", lead: l.id },
       });
@@ -137,7 +138,7 @@ async function leadSla(repo, out, { now, leads }) {
     const recent = now - (Date.parse(l.stageSince || "") || 0) < 30 * DAY;
     if (kind === "followup" && recent && !l.followupAt && !l.nextActionAt) {
       await notify(repo, out, {
-        user: l.closer || l.owner, type: "followup_without_next", taskTitle: l.name || "", saas: l.saas || "", key: `fupnext:${l.id}:${l.stageSince || ""}`,
+        user: l.closer || humanOwnerOf(l), type: "followup_without_next", taskTitle: l.name || "", saas: l.saas || "", key: `fupnext:${l.id}:${l.stageSince || ""}`,
         text: `${l.name || "Lead"} está em follow-up sem dia do próximo contato`,
         link: { screen: "pipeline", lead: l.id },
       });

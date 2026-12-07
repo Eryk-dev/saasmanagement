@@ -27,7 +27,8 @@ import { raiseAlert } from "../whatsapp/wa-call-flow.js";
 import { gradeRulesOf, leadGrade } from "../metrics/metrics-core.js";
 import { slotLabel, slotLabelFull, wallNow, spreadPair, wholeHourSlots, activeHolds, holdSlots, releaseHolds } from "../crm/agenda-slots.js";
 import { sdrSlotsForLead, sdrAgendaWindow } from "./sdr-agenda.js";
-import { sdrBotConfig, leadDigest, conversationActive, agentOwns, leadPainFocus, greetName, leadGreetName, SDR_AUTHOR, DEVICE_TIP, classifyReminderReply } from "./sdr-flow.js";
+import { sdrBotConfig, leadDigest, conversationActive, agentOwns, leadPainFocus, greetName, leadGreetName, SDR_AUTHOR, DEVICE_TIP, classifyReminderReply, leadPersona } from "./sdr-flow.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 import { transcriber as defaultTranscriber } from "../whatsapp/transcribe.js";
 import { FORM_MSG_RX, SLOTS_RX, OFFER_CUE_RX, isOfferMsg, ACCEPT_RX, offeredSlotsIn, liveOfferedSlots, acceptedSlot, AUTO_REPLY_RX, BARE_HOUR_RX, collapseSameDay, expandSameDay, DEMO_RX, PITCH_RX } from "./sdr-signals.js";
 import { transcribeInbound } from "../whatsapp/wa-transcribe.js";
@@ -143,8 +144,6 @@ const BRAIN_KINDS = new Set(["novo", "contato", "qualificacao", "call"]);
 // o Meet é o lembrete do sdr-flow, e ele não tem dígito em forma de telefone.)
 
 // O LEAD pedindo preço (≠ PRICE_RX, que pega VALOR dito por nós).
-
-const firstName = (v) => String(v || "").trim().split(/\s+/)[0] || "";
 
 
 // Cancelamento inequívoco continua valendo se a IA tentar oferecer outra call.
@@ -392,7 +391,7 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     try {
       const users = await repo.list("users");
       const known = new Set(users.map((u) => u.id));
-      const user = [lead.closer, lead.owner].find((u) => u && known.has(u));
+      const user = [lead.closer, humanOwnerOf(lead)].find((u) => u && known.has(u));
       if (!user) return null;
       const dup = await repo.listWhere("notifications", { key }, { fields: [] });
       if (dup.length) return null;
@@ -1164,7 +1163,8 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
           if (!refLead) {
             const stage = firstStage(product);
             refLead = await repo.create("leads", {
-              saas: product.id, owner: lead.owner || (await autoLeadOwner(repo, product.id)) || "",
+              // indicado por um card que o robô agendou (owner "Robô SDR") entra como lead novo qualquer: com o SDR do rodízio
+              saas: product.id, owner: humanOwnerOf(lead) || (await autoLeadOwner(repo, product.id)) || "",
               name: ref.name || "", nome: ref.name || "", phone: ref.phone, whatsapp: ref.phone,
               stage, stageSince: iso, createdAt: iso, priority: "P2",
               source: `Indicação · ${lead.name || "lead"} (WhatsApp)`, referredBy: lead.id,
@@ -1370,7 +1370,7 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     // Prompt v2 exige o contrato v2 (a IA escolhe horários por id).
     const offerContract = cfg.promptVersion === "v2" ? "v2" : cfg.offerContract;
     const decision = await ai.sdrDecide({
-      sdrName: firstName((await repo.get("users", lead.owner).catch(() => null))?.name),
+      sdrName: leadPersona(lead, await repo.list("users").catch(() => [])),
       lead: { name: nome, company: lead.company, email: lead.email, niche: lead.niche },
       digest: leadDigest(product, lead),
       grade: leadGrade(lead, gradeRulesOf(product)) || "",
