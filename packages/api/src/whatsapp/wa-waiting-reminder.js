@@ -10,6 +10,7 @@
 
 import { upsertNotification, usersOf } from "../tasks/tasks-core.js";
 import { isBusinessHours } from "../platform/business-hours.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 const HORAS_PADRAO = 3; // silêncio que vira aviso
 
@@ -45,7 +46,7 @@ export function startWaWaitingReminder(repo, {
       if (!lead) continue;
       // Quem cuida: closer, senão dono. Sem dono, ninguém é avisado (aviso pra
       // todo mundo é aviso pra ninguém).
-      const user = [lead.closer, lead.owner].find((u) => u && known.has(u));
+      const user = [lead.closer, humanOwnerOf(lead)].find((u) => u && known.has(u));
       if (!user) continue;
 
       const key = `wa:${t.id}:${t.lastAt}`;

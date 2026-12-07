@@ -23,6 +23,7 @@ import { touchId, claimUntil, claimValue, ABSORBED, FALLBACK_KINDS } from "./sdr
 import { humanMuteHolds } from "./sdr-state.js";
 import { bookCall, cancelCall } from "./sdr-brain.js";
 import { windowOpenAt } from "./sdr-signals.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 const SLOT_RX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const SDR_KINDS = new Set(["novo", "contato", "qualificacao", "call"]); // a região do cérebro nativo (BRAIN_KINDS)
@@ -235,7 +236,7 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
         link: { screen: "whatsapp", thread: thread?.id || "", lead: lead.id },
       }, { now: iso }).catch(() => {});
     }
-    const user = [lead.closer, lead.owner].find((u) => u && users.has(u));
+    const user = [lead.closer, humanOwnerOf(lead)].find((u) => u && users.has(u));
     if (user) {
       await upsertNotification(repo, {
         user, task: "", taskTitle: "", saas: lead.saas || "", by: "api", key: `agent-handoff:${lead.id}:${iso}`, type: "sdr_handoff",

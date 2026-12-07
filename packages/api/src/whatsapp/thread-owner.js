@@ -4,7 +4,8 @@
 // etapas de pré-venda, closer na venda, e depois do ganho o dono da conta (CS)
 // ou o integrador. Sem lead (ou sem dono na fase), a conversa fica na fila do
 // time (owner vazio). Atribuição manual na conversa (`thread.owner`) vence a
-// regra até ser desfeita.
+// regra até ser desfeita. Card que o robô agendou (dono "Robô SDR") vale como
+// card sem SDR: o robô não atende fila (shared/sdr-bot-user.js).
 //
 // Mensagem de cliente que vira pedido de suporte abre um ticket com um clique:
 // o assunto vem da última mensagem dele, a descrição das últimas recebidas, e
@@ -12,6 +13,7 @@
 
 import { kindOf, SDR_KINDS } from "../crm/stages.js";
 import { createTicket } from "../support/tickets-core.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 const SALE_KINDS = new Set(["call", "proposta", "followup"]);
 const POST_SALE = new Set(["ganho", "integracao", "posvenda"]);
@@ -19,13 +21,14 @@ const POST_SALE = new Set(["ganho", "integracao", "posvenda"]);
 export function ownerOf(lead, { product = null, customer = null } = {}) {
   if (!lead) return { owner: "", role: "fila" };
   const kind = kindOf(product, lead.stage);
-  if (SDR_KINDS.has(kind)) return { owner: lead.owner || "", role: "sdr" };
-  if (SALE_KINDS.has(kind)) return { owner: lead.closer || lead.owner || "", role: "closer" };
+  const sdr = humanOwnerOf(lead);
+  if (SDR_KINDS.has(kind)) return { owner: sdr, role: "sdr" };
+  if (SALE_KINDS.has(kind)) return { owner: lead.closer || sdr, role: "closer" };
   if (POST_SALE.has(kind)) {
     if (customer?.owner) return { owner: customer.owner, role: "cs" };
     return { owner: lead.integrator || lead.closer || "", role: "integrador" };
   }
-  return { owner: lead.owner || lead.closer || "", role: "sdr" };
+  return { owner: sdr || lead.closer || "", role: "sdr" };
 }
 
 // Dono efetivo de uma conversa: o manual, senão o da regra.

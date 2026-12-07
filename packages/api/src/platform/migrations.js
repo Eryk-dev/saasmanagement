@@ -7,6 +7,7 @@ import { REVENUE_GRADE_VERSION, REVENUE_ICP } from "../shared/lead-grade.js";
 
 import { normalizeFunnel, kindOf, isPostSaleStage, TERMINAL_KINDS } from "../crm/stages.js";
 import { autoLeadOwner } from "../crm/lead-flow.js";
+import { SDR_BOT_USER, SDR_BOT_USER_NAME } from "../shared/sdr-bot-user.js";
 // O corte de CNPJ e o ramo da Mentoria moram no arquivo dos formulários v2:
 // a migração aplica a MESMA função nos formulários já publicados.
 import * as GATE_EMPRESA from "../forms/forms-v2.leverads.js";
@@ -2065,6 +2066,22 @@ export async function migrateRolesCsSdr(repo) {
 }
 
 
+// ── O robô SDR como pessoa do time (Leo, 07/12/2026) ────────────────────────
+// Call marcada pelo robô deixa o lead com o SDR "Robô SDR" (applyStageMove,
+// crm/lead-flow.js), e o owner precisa apontar pra um usuário de verdade: é o
+// nome que a tela mostra e é por ele que a cópia do CRM novo cria o membro e
+// liga o SDR do Deal. Sem senha (não loga) e sem papel (fora do rodízio de
+// leads novos, dos pickers de SDR, da folha e do treinamento). Idempotente:
+// usuário que já existe, mesmo editado em Ajustes › Equipe, não é tocado. Base
+// sem ninguém fica como está: o primeiro usuário é o admin do bootstrap
+// (ensureBootstrapAdmin só cria com a lista vazia).
+export async function ensureSdrBotUser(repo, { now = new Date() } = {}) {
+  const users = await repo.list("users");
+  if (!users.length || users.some((u) => u.id === SDR_BOT_USER)) return false;
+  await repo.create("users", { id: SDR_BOT_USER, name: SDR_BOT_USER_NAME, role: "member", roles: [], bot: true, trainingRequired: false, createdAt: now.toISOString() });
+  return true;
+}
+
 // Backfill dos sinais do inbox por conversa (ago/2026): `hasIn` (o lead já
 // respondeu alguma vez) e `lastOutAuthor` (quem falou por último do nosso lado,
 // humano ou sdr-bot) — recordMessage mantém os dois daqui pra frente; isto
@@ -2481,6 +2498,11 @@ export async function runStartupMigrations(repo) {
     if (n) console.log(`[migration] papéis ajustados (Vitor = CS, Manuela = SDR): ${n} usuário(s)`);
   } catch (err) {
     console.error("[migration] migrateRolesCsSdr falhou:", err?.message || err);
+  }
+  try {
+    if (await ensureSdrBotUser(repo)) console.log("[migration] usuário do robô SDR criado (\"Robô SDR\", sem senha e sem papel): call marcada pelo robô passa a ter ele de SDR");
+  } catch (err) {
+    console.error("[migration] ensureSdrBotUser falhou:", err?.message || err);
   }
   try {
     const n = await migrateContractFillTokens(repo);

@@ -10,6 +10,7 @@
 import { upsertNotification, usersOf } from "../tasks/tasks-core.js";
 import { isBusinessHours } from "../platform/business-hours.js";
 import { listMessages, waMatchKey } from "../whatsapp/wa-store.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -61,7 +62,7 @@ export function startSdrHandoffReminder(repo, {
       if (lead.sdrOff) continue;
       const product = prodById.get(lead.saas);
       if (product && !isBusinessHours(product, at)) continue;
-      const user = [lead.closer, lead.owner].find((u) => u && known.has(u));
+      const user = [lead.closer, humanOwnerOf(lead)].find((u) => u && known.has(u));
       if (!user) continue;
       const t = threadByLead.get(lead.id) || threadByKey.get(waMatchKey(lead.waPhone || lead.phone));
       if (!t) continue;

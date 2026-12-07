@@ -20,6 +20,7 @@ import { PartnerSaleField, partnerFieldVisible, partnerPatchOf, partnerReady, pa
 import { allUsers, currentUser, displayName, userById, usersByRole, isAdminUser } from "../lib/users.js";
 import { offWorkHours } from "../../../api/src/shared/work-hours.js";
 import { nationalHoliday } from "../../../api/src/shared/holidays.js";
+import { humanOwnerOf } from "../../../api/src/shared/sdr-bot-user.js";
 import { useActiveSaas } from "../lib/workspace.js";
 import { myOpenTasks, taskHash } from "../lib/tasks.js";
 import { useAttribution } from "../lib/pains.js";
@@ -304,12 +305,15 @@ function buildQueue(leads, consultas, saasCfg, person, blocks = (typeof window !
     // de um SDR, não no "time todo".
     const callT = l.callAt ? new Date(l.callAt).getTime() : NaN;
     const callToday = Number.isFinite(callT) && callT >= startToday.getTime() && callT <= endToday.getTime();
-    const isConfirm = kind === "call" && callToday && l.owner !== l.closer && person &&
-      (l.owner ? person === l.owner : personRoles.has(PHASE_ROLE.sdr));
+    // Card que o robô agendou tem o "Robô SDR" de dono (07/12/2026): o robô não
+    // tem fila, então vale como card SEM dono e cai pra quem tem o papel de SDR.
+    const owner = humanOwnerOf(l);
+    const isConfirm = kind === "call" && callToday && owner !== l.closer && person &&
+      (owner ? person === owner : personRoles.has(PHASE_ROLE.sdr));
     // Responsável da vez: SDR (dono) na pré-venda; closer na fase de call/
     // follow-up (SÓ o campo closer: dono SDR antigo não puxa o card); e o
     // INTEGRADOR (campo próprio) na entrega — integração/CS são do Eryk.
-    const who = isConfirm ? l.owner : phase === "sdr" ? (l.owner || "") : phase === "entrega" ? (l.integrator || "") : (l.closer || "");
+    const who = isConfirm ? owner : phase === "sdr" ? owner : phase === "entrega" ? (l.integrator || "") : (l.closer || "");
     // Filtro de pessoa: card atribuído à pessoa sempre entra; card SEM dono só
     // entra pra quem tem o papel da fase (SDR não vê follow-up/integração). A
     // confirmação já foi filtrada por pessoa acima (isConfirm), então não passa

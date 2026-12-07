@@ -43,6 +43,7 @@ import { offerLine, NO_SLOT_TEXT } from "./sdr-offer.js";
 import { readFile } from "node:fs/promises";
 import { SDR_TEMPLATES } from "./sdr-templates.leverads.js";
 import { runAgentTouches, inReactivation, releaseAgentClaims, releasedFireMs, touchPlan, agentHeld } from "./sdr-agent-touch.js";
+import { humanOwnerOf } from "../shared/sdr-bot-user.js";
 
 export const SDR_AUTHOR = "sdr-bot";
 const HOUR = 3_600_000, MIN = 60_000;
@@ -598,6 +599,16 @@ export function botPersona(users = []) {
   return firstName(u?.name) || "Manuela";
 }
 
+// Nome com que o robô fala NUM card: o do SDR (dono) do lead. Card que o
+// próprio robô agendou tem o "Robô SDR" de dono (07/12/2026,
+// shared/sdr-bot-user.js) e fala como a persona do robô: "Robô" nunca chega no
+// lead. Sem dono: "" (quem chama decide o que dizer).
+export function leadPersona(lead, users = []) {
+  const owner = humanOwnerOf(lead);
+  if (owner) return firstName((users || []).find((u) => u.id === owner)?.name);
+  return lead?.owner ? botPersona(users) : "";
+}
+
 function rescueText({ nome, slots = [], now }) {
   const oi = nome ? `Oi ${nome},` : "Oi,";
   const base = `${oi} passei no nosso horário marcado e não te encontrei, acontece! Quer que eu remarque?`;
@@ -1061,7 +1072,7 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           if (!names.has(wanted)) { stats.skipped++; continue; } // sem aprovação da Meta, o degrau espera
           const nome = greetName(lead.name);
           const params = wanted === cfg.templates.backlogRescueNutri
-            ? [nome || "de novo", firstName(users.find((u) => u.id === lead.owner)?.name) || "Manuela"]
+            ? [nome || "de novo", leadPersona(lead, users) || "Manuela"]
             : [nome || "de novo"];
           const last = step === steps.length - 1;
           try {
@@ -1574,7 +1585,7 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           if (!isBusinessHours(product, at)) continue;
           const key = `call-overdue:${lead.id}:${lead.callAt}:${wnow.toISOString().slice(0, 10)}`;
           if (lead.sdrLog?.overdueNotifiedKey === key) continue;
-          const user = [lead.closer, lead.owner].find((u) => u && humanIds.has(u));
+          const user = [lead.closer, humanOwnerOf(lead)].find((u) => u && humanIds.has(u));
           if (!user) continue;
           const t = threadOf(lead);
           const msgs = t ? await listMessages(repo, t.id) : [];
