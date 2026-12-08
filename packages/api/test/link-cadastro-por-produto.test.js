@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { makeMemRepo } from "./helpers/mem-repo.js";
-import { dealProductsOf, productOfCode, signupProductsOf } from "../src/shared/signup-products.js";
+import { dealProductsOf, productOfCode, productsOfName, signupProductsOf } from "../src/shared/signup-products.js";
 import { ensureSignupInvite, leverpriceSignupUrl, signupLinksOf } from "../src/customers/leverads-orgs.js";
 import { handleLeverpriceOrgCreated, leverpriceServiceKeyOk, planLeverpriceLink } from "../src/customers/leverprice-orgs.js";
 import { registerLeveradsOrgRoutes } from "../src/customers/routes.leverads-orgs.js";
@@ -47,6 +47,58 @@ test("signupProductsOf: só LeverAds, só LeverPrice, pacote, Mentoria e sem dad
   assert.deepEqual(signupProductsOf({ customer: {} }), ["leverads"], "sem dado: o link de sempre");
   assert.deepEqual(signupProductsOf({ customer: { planCustom: "x", dealProduct: "Projeto" } }), ["leverads"]);
   assert.deepEqual(dealProductsOf({ customer: { products: ["mentoria", "leverads"] } }), ["mentoria", "leverads"]);
+});
+
+// ── Nome do plano (08/12/2026) ──────────────────────────────────────────────
+// Cliente antigo com o LeverPrice só no NOME do plano (caso da Op5): sem código,
+// sem `products`, sem retrato, lead sem itens. Plano cujo nome cita "Price"
+// conta como LeverPrice no link, na ficha e no vínculo por e-mail; a liberação
+// do acesso pago (billing) não lê o nome.
+const op5 = { id: "c_op5", saas: "leverads", name: "Op5", email: "dono@op5.test", leadId: "l_op5", plan: "OEM + Price Essencial · Anual", planCode: "" };
+const op5Lead = { id: "l_op5", saas: "leverads", name: "Op5", email: "compras@op5.test", dealProduct: "OEM + Price Essencial" };
+const sorted = (a) => [...a].sort();
+
+test("productsOfName: palavras do nome (sem acento), mais o código quando o texto é um", () => {
+  const casos = [
+    ["OEM + Price Essencial · Anual", ["leverads", "leverprice"]],
+    ["Price Essencial", ["leverprice"]],
+    ["LeverPrice Pro", ["leverprice"]],
+    ["Full OEM", ["leverads"]],
+    ["Mentoria Assistida", ["mentoria"]],
+    ["Personalizado Loja X", []],
+    ["Preço especial", []],
+    ["price_essencial", ["leverprice"]],
+    ["", []],
+  ];
+  for (const [nome, esperado] of casos) assert.deepEqual(sorted(productsOfName(nome)), esperado, nome);
+});
+
+test("signupProductsOf pelo nome do plano: Op5, só Price, sem pista, `products` manda, código igual", () => {
+  assert.deepEqual(signupProductsOf({ customer: op5, lead: op5Lead }), ["leverads", "leverprice"], "Op5: LeverAds + LeverPrice");
+  assert.deepEqual(signupProductsOf({ customer: { ...op5, leadId: "" } }), ["leverads", "leverprice"], "o nome do cliente basta");
+  assert.deepEqual(signupProductsOf({ customer: { saas: "leverads" }, lead: { dealProduct: "OEM + Price Essencial" } }), ["leverads", "leverprice"], "o do lead também");
+  assert.deepEqual(signupProductsOf({ customer: { saas: "leverads", dealProduct: "Price Essencial" } }), ["leverprice"]);
+  assert.deepEqual(signupProductsOf({ customer: { saas: "leverads", plan: "Price Essencial · Anual" } }), ["leverprice"], "só LeverPrice");
+  assert.deepEqual(dealProductsOf({ customer: { plan: "Personalizado X" }, byName: true }), [], "nome sem pista não diz nada");
+  assert.deepEqual(signupProductsOf({ customer: { plan: "Personalizado X" } }), ["leverads"], "sem pista: o link de sempre");
+  assert.deepEqual(signupProductsOf({ customer: { ...op5, products: ["leverads"] }, lead: op5Lead }), ["leverads"], "`products` manda sobre o nome");
+  assert.deepEqual(signupProductsOf({ customer: { planCode: "price_escala", plan: "Escala" } }), ["leverprice"], "código price_ igual a antes");
+  assert.deepEqual(signupProductsOf({ customer: {}, lead: { dealProduct: "price_essencial" } }), ["leverprice"]);
+  // Sem `byName` (o que o billing usa), o nome não entra.
+  assert.deepEqual(dealProductsOf({ customer: op5, lead: op5Lead }), []);
+});
+
+test("Op5: o convite sai com LeverAds e LeverPrice, e o e-mail do lead vincula a org do LeverPrice", async () => {
+  const repo = makeMemRepo();
+  await repo.create("leads", op5Lead);
+  const c = await repo.create("customers", op5);
+  const res = await ensureSignupInvite(repo, c, { env: {} });
+  assert.deepEqual(res.links.map((l) => l.product), ["leverads", "leverprice"]);
+  assert.equal(res.links[1].url, `https://leverprice.com.br/cadastro?convite=${res.token}`);
+  assert.deepEqual(planLeverpriceLink({ orgId: ORG, email: "compras@op5.test", customers: [op5], leads: [op5Lead] }), { customerId: "c_op5", via: "email" });
+  const soAds = { ...op5, plan: "OEM Essencial · Anual" };
+  assert.equal(planLeverpriceLink({ orgId: ORG, email: "dono@op5.test", customers: [soAds], leads: [{ ...op5Lead, dealProduct: "OEM Essencial" }] }).reason,
+    "email_unknown", "nome sem Price não liga pelo e-mail do LeverPrice");
 });
 
 // ── Links da rota ───────────────────────────────────────────────────────────

@@ -21,6 +21,16 @@
 //
 // Sem informação nenhuma, devolve ["leverads"] (o link de sempre). Negócio só
 // de Mentoria (ou de outro produto sem sistema) devolve [].
+//
+// Nome do plano (08/12/2026, decisão do dono): cliente antigo com o LeverPrice
+// só no NOME ("OEM + Price Essencial · Anual", sem código, sem `products`, sem
+// retrato) não ganhava o link nem a linha do LeverPrice. Plano cujo nome cita
+// "Price" conta como LeverPrice (productsOfName, a mesma régua do CRM novo).
+// O nome entra SÓ em signupProductsOf (link de cadastro, ficha e vínculo do
+// LeverPrice por e-mail), e só sem `customer.products`. dealProductsOf sem
+// `byName` continua só com código, catálogo e `products`: é ele que a
+// liberação do LeverPrice pago lê (billing/leverprice-access.js), e acesso e
+// cobrança não leem o nome do plano.
 
 import { planProductOf } from "./plan-resources.js";
 
@@ -45,13 +55,30 @@ export function productOfCode(code, plans = []) {
   return "";
 }
 
+// Produtos que um nome de plano cita: o código, quando o texto é um, mais as
+// palavras do nome (minúsculas, sem acento). "Preço especial" não é Price;
+// nome sem pista ("Personalizado Loja X", "Anual") não diz nada.
+const NAME_RULES = [
+  ["leverprice", /\b(lever)?price\b/],
+  ["leverads", /\b(oem|ads|leverads|full|fulloem|parcial\w*|avulso)\b/],
+  ["mentoria", /\bmentoria\b/],
+];
+export function productsOfName(text, plans = []) {
+  const code = productOfCode(text, plans);
+  const t = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const found = NAME_RULES.filter(([, re]) => re.test(t)).map(([id]) => id);
+  return [...new Set([code, ...found].filter(Boolean))];
+}
+
 const fromSnapshot = (snap) => {
   const prod = snap?.product || snap?.accessProduct || "";
   return KNOWN.has(prod) ? prod : "";
 };
 
-// Os produtos que a venda cita (sem filtro de página de cadastro).
-export function dealProductsOf({ customer, lead, plans = [] } = {}) {
+// Os produtos que a venda cita (sem filtro de página de cadastro). `byName`
+// soma o nome do plano (`customer.plan`, `customer.dealProduct`,
+// `lead.dealProduct`); só signupProductsOf liga.
+export function dealProductsOf({ customer, lead, plans = [], byName = false } = {}) {
   const listed = Array.isArray(customer?.products) ? customer.products.filter((p) => KNOWN.has(p)) : [];
   if (listed.length) return [...new Set(listed)];
   const items = Array.isArray(lead?.dealItems) ? lead.dealItems.map((i) => i?.product) : [];
@@ -61,13 +88,15 @@ export function dealProductsOf({ customer, lead, plans = [] } = {}) {
     productOfCode(lead?.dealProduct, plans),
     productOfCode(customer?.planCode, plans),
     productOfCode(customer?.dealProduct, plans),
+    ...(byName ? [customer?.plan, customer?.dealProduct, lead?.dealProduct].flatMap((t) => productsOfName(t, plans)) : []),
   ].filter(Boolean);
   return [...new Set(found)];
 }
 
-// Os produtos com página de cadastro, na ordem de SIGNUP_PRODUCTS.
+// Os produtos com página de cadastro, na ordem de SIGNUP_PRODUCTS. Lê também
+// o nome do plano (link, ficha e vínculo do LeverPrice por e-mail).
 export function signupProductsOf({ customer, lead, plans = [] } = {}) {
-  const found = dealProductsOf({ customer, lead, plans });
+  const found = dealProductsOf({ customer, lead, plans, byName: true });
   if (!found.length) return ["leverads"];
   return SIGNUP_IDS.filter((id) => found.includes(id));
 }

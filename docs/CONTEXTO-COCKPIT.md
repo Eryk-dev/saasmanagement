@@ -658,7 +658,18 @@ internos; depois a comparação de modelos com o mesmo conjunto.
    (`signupProductsOf`) diz se o negócio inclui LeverAds e/ou LeverPrice
    (`customer.products`; sem eles, a união de `planSnapshot`, dos itens do
    lead e de `planCode`/`dealProduct`, pelo plano do catálogo ou pelo prefixo
-   `price_`; sem dado, LeverAds; Mentoria não tem link). O convite é o mesmo;
+   `price_`; sem dado, LeverAds; Mentoria não tem link). Exceção datada
+   (08/12/2026, decisão do dono): sem `customer.products`, o link, a ficha e o
+   vínculo do LeverPrice por e-mail também leem o NOME do plano
+   (`customer.plan`, `customer.dealProduct`, `lead.dealProduct`, por
+   `productsOfName`: minúsculas sem acento, `(lever)price` = LeverPrice,
+   `oem|ads|leverads|full|fulloem|parcial…|avulso` = LeverAds, `mentoria`; a
+   mesma régua do CRM novo). Caso: cliente antigo com "OEM + Price Essencial ·
+   Anual" sem código ganhava só o link do LeverAds. A decisão "acesso e
+   cobrança não leem o nome do plano" continua: `dealProductsOf` sem `byName`
+   (liberação do LeverPrice pago em `billing/leverprice-access.js`, Carteira,
+   Resultados) segue só com código, catálogo e `products`; cliente com o
+   LeverPrice só no nome é vinculado, mas a liberação fica à mão. O convite é o mesmo;
    `POST /api/customers/:id/signup-invite` (alias antigo `.../leverads-invite`)
    devolve `links: [{ product, label, url }]` e `url` = o primeiro. LeverPrice
    = `LEVERPRICE_APP_URL/cadastro?convite=…`. O botão do LeverAds some com a
