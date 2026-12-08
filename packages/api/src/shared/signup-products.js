@@ -60,7 +60,8 @@ export function productOfCode(code, plans = []) {
 // nome sem pista ("Personalizado Loja X", "Anual") não diz nada.
 const NAME_RULES = [
   ["leverprice", /\b(lever)?price\b/],
-  ["leverads", /\b(oem|ads|leverads|full|fulloem|parcial\w*|avulso)\b/],
+  // "1000 SKUS (4.00) + PRICE (640.00)": a faixa de SKUs é do LeverAds (08/12/2026, decisão do dono)
+  ["leverads", /\b(oem|ads|leverads|full|fulloem|parcial\w*|avulso|skus?)\b/],
   ["mentoria", /\bmentoria\b/],
 ];
 export function productsOfName(text, plans = []) {

@@ -64,6 +64,8 @@ test("productsOfName: palavras do nome (sem acento), mais o código quando o tex
     ["Price Essencial", ["leverprice"]],
     ["LeverPrice Pro", ["leverprice"]],
     ["Full OEM", ["leverads"]],
+    ["1000 SKUS (4.00) + PRICE (640.00)", ["leverads", "leverprice"]],
+    ["500 SKU", ["leverads"]],
     ["Mentoria Assistida", ["mentoria"]],
     ["Personalizado Loja X", []],
     ["Preço especial", []],
