@@ -27,8 +27,9 @@
 // Robô SDR do Leverads (sdrCloserPools): equipe nominal. S/A/B e todo Price
 // com Leonardo/Jonan/Jonathan; C/D/E dos demais com Vitor primeiro; Price
 // C/D/E com Ricardo, Eduardo e Vinicius primeiro (Leo, 08/11 e 17/11/2026);
-// OEM C/D/E com Vitor e Eduardo primeiro (Leo, 24/11/2026); OEM A/B com o
-// Vitor primeiro, sem o Eduardo (Leo, 02/12/2026) — OEM S segue com os de cima.
+// OEM C/D/E com Vitor e Eduardo primeiro (Leo, 24/11/2026), e o Vinicius
+// também (Leo, 08/12/2026); OEM A/B com o Vitor primeiro, sem o Eduardo nem o
+// Vinicius (Leo, 02/12/2026) — OEM S segue com os de cima.
 // "Primeiro" = o dia é deles enquanto tiverem horário; os de cima só entram
 // nos dias em que nenhum deles tem.
 import { kindOf } from "./stages.js";
@@ -160,8 +161,9 @@ export const UPPER_NAMES = ["leonardo", "jonan", "jonathan"];
 // D ou E; Ads nunca vai pra eles.
 export const PRICE_JUNIOR_NAMES = ["ricardo", "eduardo", "vinicius"];
 // Quem divide com o Vitor o lead de OEM (código OEM) com nota C, D ou E: o
-// Eduardo (Leo, 24/11/2026). OEM sem nota e Ads seguem só com o Vitor.
-export const OEM_JUNIOR_NAMES = ["eduardo"];
+// Eduardo (Leo, 24/11/2026) e o Vinicius (Leo, 08/12/2026). OEM sem nota e
+// Ads seguem só com o Vitor.
+export const OEM_JUNIOR_NAMES = ["eduardo", "vinicius"];
 export function sdrCloserPools(users, saas) {
   const members = (users || []).filter((u) => !u.saas || u.saas === saas);
   const upper = members.filter((u) => u.roles?.includes("closer") && namedAs(u, UPPER_NAMES));
@@ -179,11 +181,12 @@ export const isPriceLead = (lead) => String(lead?.sourcePain || "").toUpperCase(
 // (sdrCloserPools.priceJunior). Era só D/E; o C entrou em 17/11/2026 (Leo).
 export const PRICE_JUNIOR_GRADES = new Set(["C", "D", "E"]);
 // Lead de OEM: a dor de origem OEM (o anúncio de código OEM). As notas que
-// abrem a agenda do Eduardo junto com a do Vitor (sdrCloserPools.oemJunior).
+// abrem a agenda do Eduardo e do Vinicius junto com a do Vitor
+// (sdrCloserPools.oemJunior).
 export const isOemLead = (lead) => String(lead?.sourcePain || "").toUpperCase().trim() === "OEM";
 export const OEM_JUNIOR_GRADES = new Set(["C", "D", "E"]);
 // OEM com nota A ou B (Leo, 02/12/2026): também é do Vitor primeiro, só dele
-// (o Eduardo segue no C/D/E). É a única nota de ICP que desce no robô; OEM S
+// (Eduardo e Vinicius seguem no C/D/E). É a única nota de ICP que desce no robô; OEM S
 // continua com Leonardo/Jonan/Jonathan.
 export const OEM_VITOR_GRADES = new Set(["A", "B"]);
 
@@ -338,8 +341,9 @@ export async function slotsForLead(repo, { lead, saas, grade: gradeIn, now = wal
     // firstThenUpper devolve só os de cima (como era).
     if (isOemLead(lead) && OEM_VITOR_GRADES.has(grade)) return firstThenUpper(pools.junior, "junior");
     if (isUpper(grade)) return { slots: compute(pools.upper, limit, days), pool: "upper", grade };
-    // OEM com nota C, D ou E (Leo, 24/11/2026): Vitor e Eduardo dividem o dia
-    // (carga do dia desempata); os de cima só no dia em que os dois lotam.
+    // OEM com nota C, D ou E (Leo, 24/11 e 08/12/2026): Vitor, Eduardo e
+    // Vinicius dividem o dia (carga do dia desempata); os de cima só no dia em
+    // que os três lotam.
     if (isOemLead(lead) && OEM_JUNIOR_GRADES.has(grade)) return firstThenUpper(pools.oemJunior, "junior");
     return firstThenUpper(pools.junior, "junior");
   }
