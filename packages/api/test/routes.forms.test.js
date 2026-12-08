@@ -762,3 +762,36 @@ test("mergeLeadQuestions limpa o rótulo pro card (asterisco e prefixo de condu�
   const curado = mergeLeadQuestions([{ key: "niche", label: "Qual seu principal nicho?", options: [] }], form);
   assert.equal(curado.find((q) => q.key === "niche").label, "Qual seu principal nicho?");
 });
+
+test("GET /f/:id — tag do Google Ads: default do SaaS leverads, com a conversão no submit", async () => {
+  const { app, repo } = await buildApp();
+  await repo.create("products", { id: "leverads", name: "LeverAds" });
+
+  const res = await app.inject({ method: "GET", url: "/f/fo_test" });
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /gtag\/js\?id=AW-18622446826/);
+  assert.match(res.body, /window\.__GADS__ = 'AW-18622446826\/9xG_CP2K58cdEOr5769F'/);
+  // Conversão sai no submit junto do Pixel "Lead" (mesma regra: só lead positivo).
+  assert.match(res.body, /gtag\('event', 'conversion', \{ send_to: window\.__GADS__/);
+  await app.close();
+});
+
+test("GET /f/:id — googleAdsSendTo do produto substitui o default; SaaS sem tag não carrega gtag", async () => {
+  const { app, repo } = await buildApp();
+  await repo.create("products", { id: "leverads", name: "LeverAds", googleAdsSendTo: "AW-111/abcDEF" });
+  const res = await app.inject({ method: "GET", url: "/f/fo_test" });
+  assert.match(res.body, /window\.__GADS__ = 'AW-111\/abcDEF'/);
+  assert.doesNotMatch(res.body, /AW-18622446826/);
+
+  await repo.create("forms", { ...FORM, id: "fo_outro", saas: "uniquekids" });
+  const outro = await app.inject({ method: "GET", url: "/f/fo_outro" });
+  assert.equal(outro.statusCode, 200);
+  assert.doesNotMatch(outro.body, /googletagmanager/);
+  await app.close();
+});
+
+test("formPageHtml — googleAds fora do formato AW-<id>/<rótulo> não entra na página", () => {
+  const html = formPageHtml({ id: "x", name: "n", questions: [] }, { googleAds: "AW-1/x'</script><script>alert(1)" });
+  assert.doesNotMatch(html, /__GADS__ =/);
+  assert.doesNotMatch(html, /googletagmanager/);
+});

@@ -138,7 +138,38 @@ export const PROGRESS_JS = `
   }
 `;
 
-export function formPageHtml(form, { embed = false, preview = false, pixelId = "", pain = "" } = {}) {
+// Tag do Google Ads da página de conversão. Como o Pixel, é POR PRODUTO
+// (product.googleAdsSendTo, "AW-<conta>/<rótulo>"); sem ele, o default do SaaS
+// abaixo. A conta "Lever" (565-381-7872) roda a campanha de Pesquisa do Lever
+// Price desde 08/12/2026 e a ação "Enviar formulário de lead" conta UMA por
+// clique. O config grava o gclid no cookie _gcl_aw (o lead chega direto do
+// anúncio); a conversão dispara no submit, nas mesmas regras do Pixel "Lead".
+export const GOOGLE_ADS_SEND_TO_BY_SAAS = {
+  leverads: "AW-18622446826/9xG_CP2K58cdEOr5769F",
+};
+
+const googleAdsHead = (sendTo) => {
+  const m = /^(AW-\d+)\/[A-Za-z0-9_-]+$/.exec(String(sendTo || "").trim());
+  if (!m) return "";
+  return `<!-- Google Ads (não dispara pra equipe — __INTERNAL__) -->
+<script>
+window.__GADS__ = '${m[0]}';
+if (!window.__INTERNAL__) {
+  (function () {
+    var s = document.createElement('script'); s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtag/js?id=${m[1]}';
+    document.head.appendChild(s);
+  })();
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { dataLayer.push(arguments); };
+  gtag('js', new Date());
+  gtag('config', '${m[1]}');
+}
+</script>
+<!-- End Google Ads -->`;
+};
+
+export function formPageHtml(form, { embed = false, preview = false, pixelId = "", pain = "", googleAds = "" } = {}) {
   const t = form.theme || {};
   // Defaults no design system Lever Premium: paper claro, ink navy, teal com
   // parcimônia, botão primário NAVY. Sem glow/gradiente. Um tema salvo no
@@ -176,6 +207,7 @@ export function formPageHtml(form, { embed = false, preview = false, pixelId = "
 <link href="${fontHref(font)}" rel="stylesheet">
 ${internalHead}
 ${metaPixelHead(pixelId)}
+${googleAdsHead(googleAds)}
 <style>
   :root {
     --bg: ${bg}; --surface: ${surface}; --fg: ${fg};
@@ -830,6 +862,8 @@ ${PROGRESS_JS}
     // buscar mais gente fora do perfil (o problema que a pergunta veio resolver).
     if (!rejected && !exitKey) {
       try { if (window.fbq) window.fbq('track', 'Lead', { content_name: F.name || '' }, { eventID: eventId }); } catch (e) {}
+      // Conversão do Google Ads (no-op sem a tag): mesmo momento e mesma regra.
+      try { if (window.gtag && window.__GADS__) window.gtag('event', 'conversion', { send_to: window.__GADS__, value: 1.0, currency: 'BRL', transaction_id: eventId }); } catch (e) {}
     }
     // Resposta de pergunta que esta saída NÃO faz fica fora do envio: quem volta
     // uma tela e troca a resposta deixaria para trás o dado do outro caminho.

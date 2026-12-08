@@ -13,7 +13,7 @@ import { classificar } from "../crm/classificacao.js";
 import { attributionPain, normalizeMetaSource, referrerSource, sanitizeUtm } from "../marketing/attribution.js";
 import { isSoldLead, isWonLead, kindOf } from "../crm/stages.js";
 import { callOutcome, callWitness, dayKey, FORWARD_KINDS, gradeBasis, gradeRulesOf, leadGrade } from "../metrics/metrics-core.js";
-import { formPageHtml, EMBED_JS } from "./form-page.js";
+import { formPageHtml, EMBED_JS, GOOGLE_ADS_SEND_TO_BY_SAAS } from "./form-page.js";
 import { dispatchProposal } from "../proposals/dispatch.js";
 import { CREATE_DEFAULTS } from "../crm/create-defaults.js";
 import { clientIp, publicBase } from "../platform/request.js";
@@ -621,7 +621,9 @@ export function registerFormRoutes(app, repo, opts = {}) {
     // Depois da troca — a variante manda no pixel que vai ao ar.
     const product = form.saas ? await repo.get("products", form.saas) : null;
     const pf = await withSalesWhatsapp(resolveWelcome(publicForm(form), pain), form);
-    return reply.type("text/html").send(formPageHtml(pf, { embed, pixelId: product?.metaPixelId || "", pain }));
+    // Google Ads idem: o do produto ou o default do SaaS (conversão no submit).
+    const googleAds = product?.googleAdsSendTo || GOOGLE_ADS_SEND_TO_BY_SAAS[form.saas] || "";
+    return reply.type("text/html").send(formPageHtml(pf, { embed, pixelId: product?.metaPixelId || "", pain, googleAds }));
   });
 
   app.get("/embed.js", async (_req, reply) => reply.type("text/javascript").send(EMBED_JS));
