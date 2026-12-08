@@ -591,6 +591,21 @@ test("gente falou há pouco na conversa: o robô não fala por cima #R-080", asy
   assert.equal(fakes.calls.length, 0);
 });
 
+test("horário das SDRs: o robô daqui também espera a vez da dona, sem carimbar a decisão #R-125", async () => {
+  // 19/08/2026 10:00 de Brasília (quarta): a Manuela é a dona desde 09:05.
+  const lead = { sdrTeam: { out: { at: ISO("2026-08-19T12:05:00Z"), by: "sdr" }, window: { from: ISO("2026-08-19T12:05:00Z"), by: "sdr", via: "out" } } };
+  const msgs = [{ direction: "in", text: "quanto custa?", at: ISO("2026-08-19T12:59:00Z") }];
+  const repo = await world({ lead, messages: msgs, sdrBot: { teamHours: true } });
+  const fakes = makeFakes();
+  assert.equal(await brainOf(repo, fakes).handleInbound(INBOUND), "team-hold");
+  assert.equal(fakes.calls.length, 0);
+  assert.equal((await repo.get("wa_threads", "5541999990000")).brain, undefined, "sem carimbo: a varredura volta nela");
+  // Sem a regra no produto, o robô é o de antes.
+  const antes = makeFakes();
+  await brainOf(await world({ lead, messages: msgs }), antes).handleInbound(INBOUND);
+  assert.equal(antes.calls.length, 1);
+});
+
 test("e-mail que aparece na mensagem entra no cadastro do lead #R-096", async () => {
   const repo = await world({ messages: [{ direction: "in", text: "meu email é rafa@loja.com.br", at: ISO("2026-08-19T12:59:00Z") }] });
   const fakes = makeFakes({ decisions: [{ acao: "responder", mensagem: "Perfeito, convite indo!", email: "rafa@loja.com.br" }] });

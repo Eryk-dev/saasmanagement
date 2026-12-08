@@ -13,6 +13,7 @@ import { cancelLeadOnboardings } from "../customers/onboardings.js";
 import { followupDayOf, todayBrt, dayStartIso, followupStepOf, firstFollowupDay, nextFollowupDay, FOLLOWUP_STEPS } from "../shared/followup-contacts.js";
 import { loadFollowupContacts } from "./followup-config.js";
 import { SDR_BOT_AUTHOR, SDR_BOT_USER } from "../shared/sdr-bot-user.js";
+import { teamHoursOf, teamWindow } from "../sdr/sdr-team.js";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -352,7 +353,15 @@ export async function applyStageMove(repo, { lead, toStage, patch = {}, author =
   // no "Agendar call", já que a chave dele chega aqui com autor "api".
   // Remarcar na mesma etapa não passa por aqui, então não troca o SDR.
   if (kind === "call" && patch.owner === undefined) {
-    const sdr = await schedulerSdr(repo, { author, saas: lead.saas || "" });
+    let sdr = await schedulerSdr(repo, { author, saas: lead.saas || "" });
+    // Nos 7 dias úteis da SDR dona do lead (sdr-team.js), a call que o robô
+    // marca fica no nome DELA (Leo, 07/12/2026: "7 dias úteis dela"; R-130).
+    const teamHours = teamHoursOf(product?.sdrBot?.teamHours);
+    if (sdr === SDR_BOT_USER && teamHours) {
+      const win = teamWindow(lead, new Date(now).getTime(), { teamHours, teamWindowDays: Number(product?.sdrBot?.teamWindowDays) || 7 });
+      const dona = win?.by ? await repo.get("users", win.by).catch(() => null) : null;
+      if (Array.isArray(dona?.roles) && dona.roles.includes("sdr") && (!dona.saas || dona.saas === lead.saas)) sdr = dona.id;
+    }
     if (sdr && sdr !== lead.owner) out.owner = sdr;
   }
   try {

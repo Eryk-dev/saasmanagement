@@ -64,6 +64,39 @@ export const SDR_TEMPLATES = [
     body: "Oiii {{1}}, tudo bem? Vamos retomar nossa conversa sobre a LeverAds? Me dá um ok aqui, por favor",
     example: ["Rafael"],
   },
+  // RETOMADA DIÁRIA nos 7 dias úteis da SDR dona do lead (R-127, Leo
+  // 07/12/2026): revezam com a de cima, uma por dia útil a partir das 9h, nunca
+  // a mesma do dia anterior. Textos aprovados pelo Leo em 07/12, cada um com
+  // um começo diferente ("mude apenas o começo, está tudo igual"). O nome fica
+  // no meio da frase: a Meta recusa variável no começo ou no fim do corpo.
+  {
+    name: "sdr_retomada_horario",
+    category: "MARKETING",
+    language: "pt_BR",
+    body: "Bom dia, {{1}}! Fiquei de te mostrar como a LeverAds funciona na prática. Qual o melhor horário pra gente conversar hoje?",
+    example: ["Rafael"],
+  },
+  {
+    name: "sdr_retomada_demonstracao",
+    category: "MARKETING",
+    language: "pt_BR",
+    body: "Passando aqui, {{1}}: consigo um horário com nosso especialista pra te mostrar a LeverAds funcionando ao vivo, numa demonstração rápida. Posso reservar um pra você?",
+    example: ["Rafael"],
+  },
+  {
+    name: "sdr_retomada_rotina",
+    category: "MARKETING",
+    language: "pt_BR",
+    body: "Sei que a rotina de quem vende em marketplace é corrida, {{1}}, então vou ser rápida: ainda faz sentido a gente conversar sobre a LeverAds?",
+    example: ["Rafael"],
+  },
+  {
+    name: "sdr_retomada_atendimento",
+    category: "MARKETING",
+    language: "pt_BR",
+    body: "Não quero deixar seu atendimento parado, {{1}}. Quer que eu te mostre o que a LeverAds resolve na sua operação?",
+    example: ["Rafael"],
+  },
   // Retomada da NUTRIÇÃO (campanha de resgate do backlog): quem já disse "não
   // agora" ouve novidade, não cobrança. Curta, 1 pergunta, sem promessa de
   // número (claim em template de marketing arrisca reprovação na Meta).

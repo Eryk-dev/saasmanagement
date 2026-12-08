@@ -44,6 +44,7 @@ import { readFile } from "node:fs/promises";
 import { SDR_TEMPLATES } from "./sdr-templates.leverads.js";
 import { runAgentTouches, inReactivation, releaseAgentClaims, releasedFireMs, touchPlan, agentHeld } from "./sdr-agent-touch.js";
 import { humanOwnerOf } from "../shared/sdr-bot-user.js";
+import { teamHoursOf, isTeamTime, isBusinessDay, businessDayIndex, brtDay, teamWindow, teamWindowEnded, teamEngagedSince, teamEngagedBy, teamTouchedSince, personOutMs, fridayReplyMs } from "./sdr-team.js";
 
 export const SDR_AUTHOR = "sdr-bot";
 const HOUR = 3_600_000, MIN = 60_000;
@@ -66,6 +67,8 @@ const LADDER_SCAN_PER_TICK = 25;
 // Corte pra Nutrição: quantos cards por ciclo (o movimento é barato, mas o
 // kanban não pode dar um salto de 300 cards de uma vez na cara do time).
 const LADDER_DROP_PER_TICK = 5;
+// Retomada diária (R-127): poucos por ciclo, espalhados entre 9h e 10h.
+const DAILY_RETOMADA_PER_TICK = 10;
 // Cobrança da oferta (1e): pingando, como a escada.
 const OFFER_NUDGE_PER_TICK = 3;
 // Hash estável de string (FNV-1a) — o mesmo lead cai sempre no mesmo atraso e
@@ -81,10 +84,16 @@ const jitterMs = (id) => (hashInt(id) % SECOND_TOUCH_JITTER_MIN) * MIN;
 // tem backlogRescueAt e nenhum firstTouchAt. Devolve 0 pra quem nunca recebeu
 // nada nosso (esse fica fora da escada). `lastBot` só é passado no passe que
 // já leu a conversa; no passe barato valem os carimbos do próprio lead.
-const touchedAt = (lead, lastBot = null) => Math.max(
+const touchedAt = (lead, lastBot = null, team = false) => Math.max(
   Date.parse(lead?.sdrLog?.firstTouchAt || "") || 0,
   Date.parse(lead?.sdrLog?.secondTouchAt || "") || 0,
   Date.parse(lead?.sdrLog?.backlogRescueAt || "") || 0,
+  // A retomada diária dos dias da SDR e a fala dela pelo CRM novo também são
+  // "a gente tentou" (R-127): a escada que vem depois parte delas. Os
+  // carimbos da ponte só contam com o horário das SDRs ligado (`team`).
+  Date.parse(lead?.sdrLog?.dailyRetomada?.lastAt || "") || 0,
+  team ? Date.parse(lead?.sdrTeam?.out?.at || "") || 0 : 0,
+  team ? Date.parse(lead?.sdrTeam?.talk?.at || "") || 0 : 0,
   lastBot ? (Date.parse(lastBot.at || "") || 0) : 0,
 );
 // Folga mínima entre a MARCAÇÃO e a véspera: marcou "amanhã no mesmo horário"
@@ -239,6 +248,29 @@ export function sdrBotConfig(product) {
     humanMuteOffHours: cfg.humanMuteOffHours === true,
     humanMuteHourStart: hourOf(cfg.humanMuteHourStart, hourOf(product?.waCallFlow?.hourStart, 8)),
     humanMuteHourEnd: hourOf(cfg.humanMuteHourEnd, hourOf(product?.waCallFlow?.hourEnd, 18)),
+    // TIME DE SDR (Leo, 07/12/2026; sdr-team.js, R-125 a R-129). No horário das
+    // SDRs o robô espera a pessoa (10 min no lead novo, 30 min na conversa da
+    // dona) e fica com a noite, o fim de semana e o feriado. `teamHours` liga a
+    // regra (true = seg a qui 8h–22h, sex 8h–17h); sem ela, o robô é o de antes.
+    teamHours: teamHoursOf(cfg.teamHours),
+    teamNewLeadMin: num(cfg.teamNewLeadMin, 10),
+    teamReplyMin: num(cfg.teamReplyMin, 30),
+    teamWindowDays: num(cfg.teamWindowDays, 7),
+    teamFirstTouchMin: num(cfg.teamFirstTouchMin, 3),
+    // Retomada diária nos dias úteis da dona do lead, às 9h, pra quem não
+    // respondeu (R-127). Chave própria, nasce desligada.
+    dailyRetomada: cfg.dailyRetomada === true,
+    dailyRetomadaPerDay: num(cfg.dailyRetomadaPerDay, 150),
+    // No-show (R-128): o robô remarca; sem resposta nesse prazo, o lead vai
+    // pras SDRs (vale com `teamHours`, no lugar da 2ª tentativa da seção 3b).
+    noshowHandoffHours: num(cfg.noshowHandoffHours, 24),
+    // Reativação de sexta (R-129): a base parada, uma vez por mês por lead.
+    fridayReactivation: cfg.fridayReactivation === true,
+    fridayReactivationMax: num(cfg.fridayReactivationMax, 300),
+    fridayReactivationCooldownDays: num(cfg.fridayReactivationCooldownDays, 30),
+    fridayReactivationHours: Array.isArray(cfg.fridayReactivationHours) && cfg.fridayReactivationHours.length
+      ? cfg.fridayReactivationHours
+      : [9, 9.5, 10, 10.5, 11, 11.5],
     firstTouchDelayMin: num(cfg.firstTouchDelayMin, 3), // "um humano viu" > resposta em 2s
     // Debounce de RAJADA (Leo, 23/08): ao receber mensagem, o cérebro espera
     // esse tempo; chegou outra no meio, só a última responde, compilando a
@@ -299,6 +331,12 @@ export function sdrBotConfig(product) {
       rescue2: cfg.templates?.rescue2 || "sdr_remarcar_noshow",
       // Lead indicou outra pessoa (R-043): o motor chama o indicado por aqui.
       referral: cfg.templates?.referral || "sdr_indicacao",
+      // Retomada diária (R-127): revezam nesta ordem, só as aprovadas na Meta,
+      // nunca a mesma do dia anterior.
+      dailyRetomada: Array.isArray(cfg.templates?.dailyRetomada) && cfg.templates.dailyRetomada.length
+        ? cfg.templates.dailyRetomada
+        : ["sdr_retomada_conversa", "sdr_retomada_horario", "sdr_retomada_demonstracao", "sdr_retomada_rotina", "sdr_retomada_atendimento"],
+      fridayReactivation: cfg.templates?.fridayReactivation || "sdr_retomada_novidades",
     },
   };
 }
@@ -728,6 +766,37 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
     return mediaId;
   }
 
+  // Saúde do número pra campanha em massa (resgate do backlog, reativação de
+  // sexta): número sinalizado ou com qualidade caída, template vermelho, ou o
+  // DISJUNTOR (a Meta recusando entrega acima do limiar nas últimas 2h, o
+  // primeiro sinal de excesso; o alerta chama o time uma vez). true = parar.
+  async function campaignBlocked({ product, cfg, tpls, nowMs, nowIso, label }) {
+    // Sinais DE ENVIO. A violação antiga da CONTA (ligações, removidas em
+    // 22/08) não trava a campanha: ela já aparece na régua de saúde do inbox.
+    const health = await getWaHealth(repo).catch(() => null);
+    const tplQ4 = (n) => String(health?.templates?.[n]?.quality || "").toUpperCase();
+    const numQ = String(health?.number?.quality || "").toUpperCase();
+    if (String(health?.number?.event || "").toUpperCase() === "FLAGGED"
+      || numQ === "RED" || numQ === "YELLOW" || tpls.some((n) => tplQ4(n) === "RED")) {
+      log.warn?.({ saas: product.id, numQ }, `sdr: ${label} pausado (número sinalizado/qualidade caída ou template vermelho)`);
+      return true;
+    }
+    const since2h = new Date(nowMs - 2 * HOUR).toISOString();
+    const recent = await repo.listWhere("wa_messages", { at: { gte: since2h } }, { fields: ["author", "status", "at"] }).catch(() => []);
+    const mine = recent.filter((m) => m.author === SDR_AUTHOR);
+    const failed = mine.filter((m) => m.status === "failed").length;
+    const failPct = mine.length ? Math.round((100 * failed) / mine.length) : 0;
+    if (!(mine.length >= cfg.backlogRescueMinSample && failPct >= cfg.backlogRescueMaxFailPct)) return false;
+    log.warn?.({ saas: product.id, failPct, sample: mine.length }, `sdr: DISJUNTOR — ${label} pausado por taxa de falha`);
+    if (!(await repo.get("app_config", `sdr_backlog_breaker_${product.id}`).catch(() => null))) {
+      await repo.create("app_config", { id: `sdr_backlog_breaker_${product.id}`, at: nowIso, failPct, sample: mine.length }).catch(() => {});
+      await raiseAlert(repo, { id: "campanha", phone: "", name: "Campanha de resgate", saas: product.id }, {
+        text: `DISJUNTOR: ${label} pausado · ${failPct}% das mensagens do robô falharam nas últimas 2h (${failed}/${mine.length}) · confira a saúde do número antes de religar`,
+      }).catch(() => {});
+    }
+    return true;
+  }
+
   let lastVideoRenewMs = 0;
   async function tick() {
     if (!wa?.configured) return null;
@@ -750,6 +819,11 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
     const anyPhone = products.some((p) => p.waPhoneId);
     const [users, allLeads] = await Promise.all([repo.list("users"), repo.list("leads")]);
     const humanIds = new Set(users.map((u) => u.id));
+    // Quem pode ser a dona de um lead (sdr-team.js): papel de SDR no produto.
+    const isSdr = (id, saas) => users.some((u) => u.id === id && Array.isArray(u.roles) && u.roles.includes("sdr") && (!u.saas || u.saas === saas));
+    // Leads que a reativação de sexta (5) tocou neste ciclo: o resgate do
+    // backlog (4) roda depois, com a lista do começo do ciclo, e não os vê.
+    const fridayNow = new Set();
     const stats = { firstTouch: 0, secondTouch: 0, ladder: 0, nurtured: 0, offerNudge: 0, reminders: 0, ringAlerts: 0, overdue: 0, rescue: 0, rescue2: 0, backlogRescue: 0, skipped: 0 };
     let sends = 0;
     const CAP = 25; // teto por ciclo: rajada nunca vira metralhadora
@@ -815,12 +889,25 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           const created = Date.parse(lead.createdAt || "");
           if (!Number.isFinite(created)) continue;
           if (enabledMs && created < enabledMs) continue; // backlog é fila humana
-          if (nowMs - created < cfg.firstTouchDelayMin * MIN) continue;
+          // HORÁRIO DAS SDRs (R-125, Leo 07/12): o robô segura o 1º toque uns
+          // minutos (3) pra uma pessoa ligar ou escrever primeiro.
+          const teamNow = isTeamTime(cfg, nowMs);
+          const touchDelayMin = teamNow ? Math.max(cfg.firstTouchDelayMin, cfg.teamFirstTouchMin) : cfg.firstTouchDelayMin;
+          if (nowMs - created < touchDelayMin * MIN) continue;
           if (nowMs - created > cfg.freshHours * HOUR) continue;
           if (kindOf(product, lead.stage || firstStage(product)) !== "novo") continue;
           if (isWonLead(product, lead)) continue;
           if (lead.sdrLog?.firstTouchAt) continue;
           if ((Number(lead.sdrLog?.firstTouchTries) || 0) >= 3) continue;
+          // PESSOA PEGOU O LEAD PELO CRM NOVO (R-126): escreveu ou falou com ele
+          // por ligação. O 1º contato foi dela; o robô não fala por cima.
+          if (cfg.teamHours && teamEngagedSince(lead, created)) {
+            await stampLog(lead, { firstTouchAt: nowIso, firstTouchVia: "human" });
+            continue;
+          }
+          // Discou sem atender, ou pegou no Aeroporto: espera os minutos do lead
+          // novo (10); ninguém falou com ele até lá, o robô assume (R-125).
+          if (cfg.teamHours && teamTouchedSince(lead, created) && nowMs - created < cfg.teamNewLeadMin * MIN) continue;
 
           const phone = lead.waPhone || lead.phone;
           const thread = await findThreadByPhone(repo, phone);
@@ -833,7 +920,14 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
             // Lead do agente SDR externo que JÁ escreveu: a resposta dele é do
             // agente e sai em ~1 min. O 1º toque espera 10 min pra não chegar
             // junto; se o agente não respondeu até lá, o toque sai como sempre.
-            if (!hasOut && lastIn && agentOwns(cfg, lead) && nowMs - Date.parse(lastIn.at || 0) < 10 * MIN) continue;
+            // No horário das SDRs o agente responde no fim da espera do lead
+            // novo (R-125): o toque sai antes dela (os 3 min de quem ninguém
+            // pegou) ou 10 min depois, nunca junto.
+            if (!hasOut && lastIn && agentOwns(cfg, lead)) {
+              const inMs = Date.parse(lastIn.at || 0) || 0;
+              const agentAt = teamNow ? Math.max(inMs, created + cfg.teamNewLeadMin * MIN) : inMs;
+              if (nowMs >= agentAt - MIN && nowMs - agentAt < 10 * MIN) continue;
+            }
           }
           if (hasOut) { // gente (ou o fluxo de ligação) já falou: não fala por cima
             await stampLog(lead, { firstTouchAt: nowIso, firstTouchVia: "human" });
@@ -899,6 +993,9 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           if (!Number.isFinite(t0)) continue;
           if (lead.sdrLog?.firstTouchVia === "human") continue; // 1º toque foi gente: fila humana
           if (lead.sdrLog?.secondTouchAt || lead.sdrLog?.backlogRescueAt || lead.sdrLog?.sendFailedAlertAt) continue;
+          // Pessoa falou com o lead pelo CRM novo depois do 1º toque, ou é a
+          // dona dele agora: a retomada é a diária dos dias dela (R-127).
+          if (cfg.teamHours && (teamEngagedSince(lead, t0) || teamWindow(lead, nowMs, cfg))) continue;
           // JITTER + TETO POR CICLO (Leo, 24/08). O 1º toque saiu em lote (o
           // liga-geral tocou 9 leads no mesmo segundo), então as 24h cravadas
           // devolviam o MESMO lote, a mesma frase, no mesmo segundo — e a Meta
@@ -940,6 +1037,93 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           } catch (err) {
             log.warn?.({ lead: lead.id, err: err.message }, "sdr: segundo toque falhou");
             await stampLog(lead, { secondTouchError: String(err.message || err).slice(0, 200) });
+          }
+        }
+      }
+
+      // ── 1h. Retomada diária nos dias da SDR (Leo, 07/12/2026, R-127) ─────
+      // Enquanto uma pessoa é a dona do lead (7 dias úteis desde que escreveu
+      // ou falou com ele, sdr-team.js), o robô reabre a conversa PRA ELA uma vez
+      // por dia útil, a partir das 9h, quando o lead não respondeu a última
+      // mensagem. Sempre por template (a janela de 24h quase sempre fechou),
+      // revezando os textos aprovados, nunca o mesmo do dia anterior. Não mexe
+      // no card nem no dono: quem responde volta pra SDR, e o robô volta a
+      // esperar os 30 min dela (R-125).
+      if (cfg.dailyRetomada && cfg.teamHours && isBusinessDay(nowMs)) {
+        const hBrt = wnow.getUTCHours() + wnow.getUTCMinutes() / 60;
+        const options = hBrt >= 9 && hBrt < 12
+          ? cfg.templates.dailyRetomada.filter((n) => (TEMPLATE_BODY[n] || "").includes("{{1}}"))
+          : [];
+        const approved = options.length ? await approvedNames() : new Set();
+        const usable = options.filter((n) => approved.has(n));
+        const today = brtDay(nowMs);
+        const dayId = `sdr_daily_retomada_${product.id}`;
+        let drec = usable.length ? await repo.get("app_config", dayId).catch(() => null) : null;
+        if (usable.length && !drec) drec = await repo.create("app_config", { id: dayId, day: today, sent: 0 });
+        else if (drec && drec.day !== today) { drec = { ...drec, day: today, sent: 0 }; await repo.update("app_config", dayId, { day: today, sent: 0 }); }
+        let quota = drec ? Math.max(0, cfg.dailyRetomadaPerDay - (Number(drec.sent) || 0)) : 0;
+        let dailyNow = 0;
+        for (const lead of usable.length ? leads : []) {
+          if (sends >= CAP || quota <= 0 || dailyNow >= DAILY_RETOMADA_PER_TICK) break;
+          if (!eligible(lead) || !passOn(cfg.dailyRetomada, lead)) continue;
+          const win = teamWindow(lead, nowMs, cfg);
+          if (!win) continue;
+          const daily = lead.sdrLog?.dailyRetomada || {};
+          if (daily.lastAt && brtDay(Date.parse(daily.lastAt)) === today) continue;
+          // O dia em que ela pegou o lead não conta: começa no dia seguinte.
+          if (brtDay(win.fromMs) === today) continue;
+          // Hora espalhada pelo id (rajada idêntica é assinatura de spam, 1b).
+          if (hBrt < 9 + (hashInt(lead.id) % 60) / 60) continue;
+          if (callbackPending(lead, nowMs) || reactHolds(lead)) continue;
+          if (isWonLead(product, lead)) continue;
+          const callMs = lead.callAt ? Date.parse(brtToIso(lead.callAt)) : NaN;
+          if (Number.isFinite(callMs) && callMs > nowMs) continue; // call marcada: é a régua da confirmação
+          // Só onde ela ainda tenta agendar: cadência, qualificação e o no-show
+          // passado a ela. Nutrição e Desqualificado = ela encerrou.
+          const kind = kindOf(product, lead.stage || firstStage(product));
+          if (!(["novo", "qualificacao"].includes(kind) || NOMES_DIAS.includes(lead.stage) || isNoShowStage(lead.stage))) continue;
+          // No-show só depois de passado a ela (3c) ou de uma pessoa assumir o
+          // furo: antes disso quem tenta remarcar é o robô (3, R-128).
+          if (isNoShowStage(lead.stage)) {
+            const nlog = lead.sdrLog || {};
+            if (nlog.noshowFor !== lead.stageSince) continue;
+            if (nlog.noshowHandoffFor !== lead.stageSince && nlog.noshowVia !== "human") continue;
+          }
+          const thread = threadOf(lead) || await findThreadByPhone(repo, lead.waPhone || lead.phone);
+          const msgs = thread ? await listMessages(repo, thread.id) : [];
+          const lastIn = [...msgs].reverse().find((m) => m.direction === "in");
+          const lastOutMs = Math.max(
+            Date.parse([...msgs].reverse().find((m) => m.direction === "out")?.at || "") || 0,
+            personOutMs(lead, [], humanIds),
+          );
+          // O lead falou por último: a vez é da SDR, não de retomada.
+          if (lastIn && Date.parse(lastIn.at || 0) >= lastOutMs) continue;
+          // Alguém (pessoa ou robô) já falou com ele hoje.
+          if (lastOutMs && brtDay(lastOutMs) === today) continue;
+          // Disse que não quer: quem decide o card é ela.
+          const lastReal = lastRealReply(msgs);
+          if (lastReal && NO_INTEREST_RX.test(plainReply(lastReal.transcript || lastReal.text || ""))) continue;
+          // Sem nome pra chamar, só a retomada de sempre ("Oiii de novo, tudo
+          // bem?"): os textos novos põem o nome no meio da frase.
+          const nome = greetName(lead.name);
+          const choices = nome ? usable : usable.filter((name) => name === cfg.templates.secondTouch);
+          const n = Number(daily.n) || 0;
+          const turn = choices.length ? [...choices.slice(n % choices.length), ...choices.slice(0, n % choices.length)] : [];
+          // Nunca o mesmo texto do dia útil anterior: o lead sem nome, que só
+          // tem um, leva a retomada dia sim, dia não.
+          const lastDailyMs = Date.parse(daily.lastAt || "");
+          const tpl = turn.find((name) => name !== daily.template)
+            || (choices.length && Number.isFinite(lastDailyMs) && businessDayIndex(lastDailyMs, nowMs) >= 3 ? choices[0] : null);
+          if (!tpl) continue;
+          try {
+            await sendTemplate({ phone: thread?.phone || digits(lead.waPhone || lead.phone), name: tpl, params: [nome || "de novo"], phoneId, saas: product.id, leadId: lead.id, moveCard: false });
+            sends++; quota--; dailyNow++; stats.dailyRetomada = (stats.dailyRetomada || 0) + 1;
+            drec = { ...drec, sent: (Number(drec.sent) || 0) + 1 };
+            await repo.update("app_config", dayId, { day: drec.day, sent: drec.sent });
+            await stampLog(lead, { dailyRetomada: { n: n + 1, lastAt: nowIso, template: tpl, window: win.from } });
+          } catch (err) {
+            log.warn?.({ lead: lead.id, err: err.message }, "sdr: retomada diária falhou");
+            await stampLog(lead, { dailyRetomada: { ...daily, lastAt: nowIso, error: String(err.message || err).slice(0, 200) } });
           }
         }
       }
@@ -987,7 +1171,7 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
         // é mais nova que o menor degrau — a âncora nunca é mais nova que a
         // última mensagem, então esse lead não tem como estar na vez.
         const cannotBeDue = (l, t) => {
-          if (nowMs - touchedAt(l) < cooldownMs) return true;
+          if (nowMs - touchedAt(l, null, !!cfg.teamHours) < cooldownMs) return true;
           if (!t) return false;
           const lastMs = Date.parse(t.lastAt || "") || 0;
           if (t.lastDir === "out" && t.lastOutAuthor === SDR_AUTHOR && nowMs - lastMs < cooldownMs) return true;
@@ -1010,10 +1194,14 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           // cada 10 cards que a escada existe justamente pra drenar. Quem
           // nunca recebeu NADA nosso fica de fora: "não consegui falar com
           // você" pressupõe que a gente tentou.
-          .filter((l) => touchedAt(l))
-          .filter((l) => l.sdrLog?.firstTouchVia !== "human")   // 1º toque foi gente: fila humana
+          .filter((l) => touchedAt(l, null, !!cfg.teamHours))
+          // 1º toque foi gente: fila humana. Com o horário das SDRs (R-127),
+          // só enquanto a pessoa é a dona: venceram os 7 dias úteis sem call,
+          // o lead é do robô e entra na escada.
+          .filter((l) => l.sdrLog?.firstTouchVia !== "human" || (cfg.teamHours && teamWindowEnded(l, nowMs, cfg)))
+          .filter((l) => !teamWindow(l, nowMs, cfg))           // dona do lead: retomada diária, não a escada
           .filter((l) => !l.sdrLog?.ladder?.done)               // escada terminada: quem age é o corte
-          .sort((a, b) => touchedAt(b) - touchedAt(a));
+          .sort((a, b) => touchedAt(b, null, !!cfg.teamHours) - touchedAt(a, null, !!cfg.teamHours));
 
         // STARVATION (raio-x 30/09): o passe abria os 25 candidatos mais NOVOS
         // e parava. Como os mais novos foram tocados há menos de 3 dias, nunca
@@ -1042,14 +1230,14 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           // define o público e reinicia a escada sozinha.
           const lastBot = [...msgs].reverse().find((m) => m.direction === "out" && m.author === SDR_AUTHOR);
           const warm = Number.isFinite(inMs);
-          let anchor = warm ? inMs : (Date.parse(lead.sdrLog?.firstTouchAt || "") || touchedAt(lead, lastBot));
+          let anchor = warm ? inMs : (Date.parse(lead.sdrLog?.firstTouchAt || "") || touchedAt(lead, lastBot, !!cfg.teamHours));
           // Humano falou DEPOIS da última mensagem do lead (raio-x 17/09): antes
           // isso calava o robô pra sempre, e como a Manuela fecha quase toda
           // conversa, 238 leads parados há 3+ dias ficaram sem retomada nenhuma
           // (nem dela, nem do robô). Agora o silêncio conta a partir da fala
           // humana: ela vira a âncora e a escada segue com os mesmos degraus.
-          const lastHumanOut = [...msgs].reverse().find((m) => m.direction === "out" && humanIds.has(m.author));
-          const humanMs = lastHumanOut ? Date.parse(lastHumanOut.at || 0) : NaN;
+          // A fala da pessoa pelo CRM novo conta igual (R-126).
+          const humanMs = personOutMs(lead, msgs, humanIds, !!cfg.teamHours) || NaN;
           if (Number.isFinite(humanMs) && humanMs >= anchor) anchor = humanMs;
           // Morno que já levou o 2º toque: degrau 0 vira novidades e o
           // encerramento vem no degrau seguinte (3 mensagens nossas depois do
@@ -1122,6 +1310,7 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           const msgs = thread ? await listMessages(repo, thread.id) : [];
           if (msgs.some((m) => Date.parse(m.at || 0) > doneMs
             && (m.direction === "in" || (m.direction === "out" && humanIds.has(m.author))))) continue;
+          if (cfg.teamHours && personOutMs(lead, [], humanIds) > doneMs) continue; // pessoa falou pelo CRM novo (R-126)
           try {
             const moved = await applyStageMove(repo, { lead, toStage: target.stage, author: SDR_AUTHOR, now: at });
             await repo.update("leads", lead.id, {
@@ -1640,6 +1829,8 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
             const lastIn = [...msgs].reverse().find((m) => m.direction === "in");
             windowOpen = windowOpenAt(msgs, nowMs);
           }
+          // Pessoa falou com o lead pelo CRM novo depois do furo (R-126).
+          if (cfg.teamHours && teamEngagedSince(lead, sinceMs)) humanAfter = true;
           if (humanAfter) { await stampLog(lead, { noshowFor: lead.stageSince, noshowVia: "human" }); continue; }
           // Lead que disse não / sem interesse depois do furo não leva "quer
           // que eu remarque?" (28/10, Sirlene: "Não. Estou. De. Acordo. Não"
@@ -1720,7 +1911,8 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
       // O 1º resgate sai no calor do furo e muita gente nem vê. Este é o
       // "vamos remarcar mesmo" do dia seguinte, com horário concreto. Lead que
       // respondeu qualquer coisa (ou que o time já atendeu) fica de fora.
-      if (cfg.rescue2 || cfg.conversationTest) {
+      // Com o horário das SDRs, no lugar dela entra a passagem às SDRs (3c).
+      if ((cfg.rescue2 || cfg.conversationTest) && !cfg.teamHours) {
         for (const lead of leads) {
           if (sends >= CAP) break;
           if (!eligible(lead) || !passOn(cfg.rescue2, lead)) continue;
@@ -1784,6 +1976,136 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           }
         }
       }
+
+      // ── 3c. No-show passado às SDRs (Leo, 07/12/2026, R-128) ─────────────
+      // Com o horário das SDRs, o no-show é do robô só enquanto ele tenta
+      // remarcar: o resgate (3) oferece dois horários e ele conversa. Um dia
+      // inteiro sem o lead responder, ou uma pessoa que falou com ele pelo CRM
+      // novo, e o lead vai pras SDRs: a dona ganha 7 dias úteis a partir daqui
+      // (retomada diária, 30 min de espera, sdr-team.js); lead que o próprio
+      // robô tinha marcado fica sem dona, na lista de No show do time. Entra no
+      // lugar da 2ª tentativa (3b).
+      if (cfg.teamHours) {
+        for (const lead of leads) {
+          if (!isNoShowStage(lead.stage)) continue;
+          const nlog = lead.sdrLog || {};
+          if (nlog.noshowFor !== lead.stageSince || nlog.noshowHandoffFor === lead.stageSince) continue;
+          if (!["text", "template"].includes(nlog.noshowVia)) continue; // o robô não resgatou este furo
+          const firstMs = Date.parse(nlog.noshowAt || "");
+          // Furo de mais de 72h sem conversa (o de antes de ligar a regra) não
+          // ganha dona agora; quem respondeu ao resgate segue contando.
+          if (!Number.isFinite(firstMs) || nowMs - Math.max(firstMs, Date.parse(threadOf(lead)?.lastAt || "") || 0) > 72 * HOUR) continue;
+          if (lead.callAt && Date.parse(brtToIso(lead.callAt)) > nowMs) continue; // remarcou
+          const person = teamEngagedBy(lead, firstMs + 2 * MIN);
+          if (!person) {
+            // O dia sem resposta conta da última mensagem do lead: quem está
+            // conversando com o robô continua com ele.
+            let quietMs = firstMs;
+            const thread = threadOf(lead);
+            if (thread && (Date.parse(thread.lastAt || "") || 0) > firstMs + 2 * MIN) {
+              const lastIn = [...await listMessages(repo, thread.id)].reverse().find((m) => m.direction === "in");
+              quietMs = Math.max(firstMs, Date.parse(lastIn?.at || "") || 0);
+            }
+            if (nowMs - quietMs < cfg.noshowHandoffHours * HOUR) continue;
+          }
+          const owner = [person, humanOwnerOf(lead)].find((id) => id && isSdr(id, product.id)) || "";
+          await stampLog(lead, { noshowHandoffFor: lead.stageSince, noshowHandoffAt: nowIso, noshowHandoffVia: person ? "pessoa" : "silencio" });
+          // Relido: a ponte pode ter carimbado no meio do ciclo.
+          const fresh = owner ? await repo.get("leads", lead.id) : null;
+          if (owner) await repo.update("leads", lead.id, { sdrTeam: { ...(fresh?.sdrTeam || lead.sdrTeam || {}), window: { from: nowIso, by: owner, via: "noshow" } } });
+          stats.noshowHandoff = (stats.noshowHandoff || 0) + 1;
+        }
+      }
+
+      // ── 5. Reativação de sexta (Leo, 07/12/2026, R-129) ──────────────────
+      // Sexta não tem anúncio no Facebook: nas meias horas configuradas (9h a
+      // 11h30) o robô reabre a conversa com até 300 leads parados (Nutrição,
+      // Qualificando e No show), primeiro quem já conversou com a gente, cada
+      // lead no máximo uma vez por mês. Quem responde no horário das SDRs (até
+      // as 17h) volta pro Novo lead e vai pra elas como lead novo (10 min pra
+      // uma pessoa pegar, R-125); depois das 17h o robô atende. Mesma saúde do
+      // número e mesmo disjuntor da campanha do backlog (4).
+      if (cfg.teamHours && wnow.getUTCDay() === 5 && isBusinessDay(nowMs)) {
+        const today = brtDay(nowMs);
+        // Respostas de hoje: carimba e, no horário delas, manda pro Novo lead.
+        for (const lead of leads) {
+          const fr = lead.sdrLog?.friday || {};
+          const sentMs = Date.parse(fr.lastAt || "");
+          if (!Number.isFinite(sentMs) || fr.replyAt || brtDay(sentMs) !== today) continue;
+          const thread = threadOf(lead);
+          const lastMs = Date.parse(thread?.lastAt || "") || 0;
+          if (!(lastMs > sentMs + 2 * MIN || (thread?.lastDir === "in" && lastMs > sentMs))) continue;
+          const replyMs = fridayReplyMs(lead, await listMessages(repo, thread.id), nowMs);
+          if (!Number.isFinite(replyMs)) continue;
+          const toTeam = isTeamTime(cfg, replyMs);
+          await stampLog(lead, { friday: { ...fr, replyAt: new Date(replyMs).toISOString(), replyTo: toTeam ? "sdrs" : "robo" } });
+          if (toTeam && kindOf(product, lead.stage || firstStage(product)) !== "novo") {
+            const fresh = await repo.get("leads", lead.id);
+            const toStage = firstStage(product);
+            await applyStageMove(repo, { lead: fresh || lead, toStage, author: SDR_AUTHOR, now: at })
+              .then((moved) => repo.update("leads", lead.id, { ...moved, stage: toStage }))
+              .catch((err) => log.warn?.({ lead: lead.id, err: err.message }, "sdr: resposta da sexta não voltou pro Novo lead"));
+          }
+        }
+        const frac = wnow.getUTCHours() + (wnow.getUTCMinutes() >= 30 ? 0.5 : 0);
+        const tpl = cfg.templates.fridayReactivation;
+        if ((cfg.fridayReactivation || cfg.conversationTest) && cfg.fridayReactivationHours.includes(frac) && sends < CAP
+          && (TEMPLATE_BODY[tpl] || "").includes("{{1}}") && (await approvedNames()).has(tpl)
+          && !(await campaignBlocked({ product, cfg, tpls: [tpl], nowMs, nowIso, label: "reativação de sexta" }))) {
+          const recId = `sdr_friday_${product.id}`;
+          const batchKey = `${today}T${frac}`;
+          let rec = await repo.get("app_config", recId).catch(() => null);
+          if (!rec) rec = await repo.create("app_config", { id: recId, day: today, sent: 0, batch: batchKey, batchSent: 0 });
+          if (rec.day !== today) rec = { ...rec, day: today, sent: 0 };
+          if (rec.batch !== batchKey) rec = { ...rec, batch: batchKey, batchSent: 0 };
+          const perBatch = Math.ceil(cfg.fridayReactivationMax / cfg.fridayReactivationHours.length);
+          let quota = Math.min(cfg.fridayReactivationMax - (Number(rec.sent) || 0), perBatch - (Number(rec.batchSent) || 0));
+          const cooldownMs = cfg.fridayReactivationCooldownDays * DAY;
+          const pool = quota > 0 ? leads
+            .filter((l) => eligible(l) && passOn(cfg.fridayReactivation, l))
+            .filter((l) => !isWonLead(product, l) && !callbackPending(l, nowMs) && !reactHolds(l))
+            .filter((l) => !(l.callAt && Date.parse(brtToIso(l.callAt)) > nowMs))
+            // As colunas Dia 2…Dia 7 também são "contato": são a cadência, não a base parada.
+            .filter((l) => { const k = kindOf(product, l.stage || firstStage(product)); return !NOMES_DIAS.includes(l.stage) && (k === "contato" || k === "qualificacao" || isNoShowStage(l.stage)); })
+            .filter((l) => !teamWindow(l, nowMs, cfg))   // tem dona: é a retomada diária dela
+            .filter((l) => !(nowMs - (Date.parse(l.sdrLog?.friday?.lastAt || "") || 0) < cooldownMs))
+            .filter((l) => {
+              // Parado = 7 dias sem mensagem nenhuma e sem mudar de etapa; e quem
+              // disse que não quer não é chamado de novo.
+              const t = threadOf(l);
+              const team = Object.values(l.sdrTeam || {}).map((e) => Date.parse(e?.at || e?.from || "") || 0);
+              if (Math.max(Date.parse(t?.lastAt || "") || 0, Date.parse(l.stageSince || l.createdAt || "") || 0, ...team) > nowMs - 7 * DAY) return false;
+              return !(t?.lastDir === "in" && NO_INTEREST_RX.test(plainReply(t.lastText || "")));
+            }) : [];
+          if (pool.length) {
+            // Primeiro quem já conversou com a gente (responde mais e quase não
+            // bloqueia), depois os mais novos.
+            const talked = new Set((await repo.listWhere("wa_messages", { direction: "in" }, { fields: ["leadId"] }).catch(() => []))
+              .map((m) => m.leadId).filter(Boolean));
+            pool.sort((a, b) => (talked.has(a.id) ? 0 : 1) - (talked.has(b.id) ? 0 : 1)
+              || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+          }
+          for (const l0 of pool) {
+            if (quota <= 0 || sends >= CAP) break;
+            // Relido: outra seção deste ciclo (a escada, a retomada) pode ter
+            // falado com ele, e o carimbo de sexta não pode apagar o dela.
+            const l = await repo.get("leads", l0.id);
+            if (!l || JSON.stringify(l.sdrLog || {}) !== JSON.stringify(l0.sdrLog || {})) continue;
+            const thread = threadOf(l);
+            try {
+              const params = (TEMPLATE_BODY[tpl] || "").includes("{{2}}") ? [greetName(l.name) || "de novo", botPersona(users)] : [greetName(l.name) || "de novo"];
+              await sendTemplate({ phone: thread?.phone || digits(l.waPhone || l.phone), name: tpl, params, phoneId, saas: product.id, leadId: l.id, moveCard: false });
+              sends++; quota--; stats.friday = (stats.friday || 0) + 1; fridayNow.add(l.id);
+              rec = { ...rec, sent: (Number(rec.sent) || 0) + 1, batchSent: (Number(rec.batchSent) || 0) + 1 };
+              await repo.update("app_config", recId, { day: rec.day, sent: rec.sent, batch: rec.batch, batchSent: rec.batchSent });
+              await stampLog(l, { friday: { lastAt: nowIso, n: (Number(l.sdrLog?.friday?.n) || 0) + 1, stage: l.stage || "" } });
+            } catch (err) {
+              log.warn?.({ lead: l.id, err: err.message }, "sdr: reativação de sexta falhou");
+              await stampLog(l, { friday: { ...(l.sdrLog?.friday || {}), error: String(err.message || err).slice(0, 200), errorAt: nowIso } });
+            }
+          }
+        }
+      }
     }
 
       // ── 4. Resgate do backlog (Qualificando + Nutrição) ──────────────────
@@ -1800,39 +2122,9 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
         const frac = wnow.getUTCHours() + (wnow.getUTCMinutes() >= 30 ? 0.5 : 0);
         const isWeekday = wnow.getUTCDay() >= 1 && wnow.getUTCDay() <= 5;
         if (!isWeekday || !cfg.backlogRescueHours.includes(frac)) continue;
-        // Pausa pela saúde: sinais DE ENVIO (número sinalizado/qualidade caída
-        // ou template do resgate com qualidade vermelha). A violação antiga da
-        // CONTA (ligações, removidas em 22/08) não trava a campanha — ela já
-        // aparece na régua de saúde do inbox pro time acompanhar.
-        const health = await getWaHealth(repo).catch(() => null);
-        const tplQ4 = (n) => String(health?.templates?.[n]?.quality || "").toUpperCase();
-        const numQ = String(health?.number?.quality || "").toUpperCase();
-        if (String(health?.number?.event || "").toUpperCase() === "FLAGGED"
-          || numQ === "RED" || numQ === "YELLOW"
-          || tplQ4(cfg.templates.backlogRescue) === "RED" || tplQ4(cfg.templates.backlogRescueNutri) === "RED") {
-          log.warn?.({ saas: product.id, numQ }, "sdr: resgate do backlog pausado (número sinalizado/qualidade caída ou template vermelho)");
-          continue;
-        }
-        // DISJUNTOR: a Meta recusando entrega é o primeiro sinal de excesso
-        // (o "healthy ecosystem engagement" é a régua de marketing por
-        // usuário). Passou do limiar nas últimas 2h, a campanha para sozinha
-        // e um alerta chama o time — vale mais um resgate pela metade que um
-        // número queimado.
-        const since2h = new Date(nowMs - 2 * HOUR).toISOString();
-        const recent = await repo.listWhere("wa_messages", { at: { gte: since2h } }, { fields: ["author", "status", "at"] }).catch(() => []);
-        const mine = recent.filter((m) => m.author === SDR_AUTHOR);
-        const failed = mine.filter((m) => m.status === "failed").length;
-        const failPct = mine.length ? Math.round((100 * failed) / mine.length) : 0;
-        if (mine.length >= cfg.backlogRescueMinSample && failPct >= cfg.backlogRescueMaxFailPct) {
-          log.warn?.({ saas: product.id, failPct, sample: mine.length }, "sdr: DISJUNTOR — resgate do backlog pausado por taxa de falha");
-          if (!(await repo.get("app_config", `sdr_backlog_breaker_${product.id}`).catch(() => null))) {
-            await repo.create("app_config", { id: `sdr_backlog_breaker_${product.id}`, at: nowIso, failPct, sample: mine.length }).catch(() => {});
-            await raiseAlert(repo, { id: "campanha", phone: "", name: "Campanha de resgate", saas: product.id }, {
-              text: `DISJUNTOR: resgate do backlog pausado · ${failPct}% das mensagens do robô falharam nas últimas 2h (${failed}/${mine.length}) · confira a saúde do número antes de religar`,
-            }).catch(() => {});
-          }
-          continue;
-        }
+        // Pausa pela saúde do número e DISJUNTOR (campaignBlocked): vale mais
+        // um resgate pela metade que um número queimado.
+        if (await campaignBlocked({ product, cfg, tpls: [cfg.templates.backlogRescue, cfg.templates.backlogRescueNutri], nowMs, nowIso, label: "resgate do backlog" })) continue;
         const mm = wnow.getUTCMinutes() >= 30 ? "30" : "00";
         const ymd = `${wnow.getUTCFullYear()}-${String(wnow.getUTCMonth() + 1).padStart(2, "0")}-${String(wnow.getUTCDate()).padStart(2, "0")}`;
         const batchKey = `${ymd}T${String(wnow.getUTCHours()).padStart(2, "0")}:${mm}`;
@@ -1854,6 +2146,9 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           .filter((l) => (l.saas || "") === product.id)
           .filter((l) => okLead(l) && !l.callAt && !isWonLead(product, l) && !isNoShowStage(l.stage))
           .filter((l) => !l.sdrLog?.backlogRescueAt && !l.sdrLog?.secondTouchAt && !l.sdrLog?.sendFailedAlertAt)
+          .filter((l) => !teamWindow(l, nowMs, cfg)) // tem dona (R-127): é a retomada diária dela
+          // Reativado na sexta (agora ou nos últimos 7 dias): não leva outra campanha.
+          .filter((l) => !fridayNow.has(l.id) && !(Date.parse(l.sdrLog?.friday?.lastAt || "") > nowMs - 7 * DAY))
           .filter((l) => { const ft = Date.parse(l.sdrLog?.firstTouchAt || ""); return !(Number.isFinite(ft) && nowMs - ft < SECOND_TOUCH_MAX_MS); })
           .map((l) => ({ l, kind: kindOf(product, l.stage || firstStage(product)) }))
           // Com a ESCADA ligada, Qualificando é dela (seção 1c): a campanha

@@ -304,6 +304,43 @@ link fixo depois da positiva (2c) não sai, `send` não recusa a positiva
 cobrança da oferta. `hold` carimba `sdrLog.agentOfferAt`, a âncora da
 reativação. Desligada, o motor é o de antes. Testes em `sdr-agent-touch.test.js`.
 
+**Time de SDR e o robô (07/12/2026, R-125 a R-130).** Com
+`sdrBot.teamHours: true` as SDRs agendam de seg a qui das 8h às 22h e na sex
+das 8h às 17h; noite, fim de semana e feriado nacional são do robô. A regra mora
+em `sdr/sdr-team.js` (leitura pura, a mesma pro motor, pro agente e pro
+cérebro daqui):
+- **O robô enxerga o CRM novo.** O WhatsApp delas, o discador e o "Eu ligo" do
+  Aeroporto moram no CRM novo; a ponte do OpenBot (VPS2) lê lá e grava aqui
+  pela rota `POST /api/sdr/agent/team` (`{ events: [{ leadId, kind:
+  out|dial|talk|claim, at, by }] }`, `by` = `users.id`) em `lead.sdrTeam`: o
+  último de cada tipo e `window` (a dona do lead por 7 dias úteis, aberta pela
+  primeira pessoa que escreveu ou falou com ele no ciclo; o ciclo recomeça na
+  chegada, no `cadenciaDesde`, no no-show passado às SDRs e na resposta da
+  sexta). Gravação silenciosa (sem acordar o tempo real). A ponte grava
+  sempre; os leitores só olham `sdrTeam` com `teamHours` ligado. Ligação em que
+  a pessoa falou com o lead (`talk`) conta como fala, igual à mensagem.
+- **Espera (`teamHold`).** No horário delas: lead novo espera 10 min por uma
+  pessoa (o 1º toque espera 3); lead com dona espera 30 min pela resposta dela
+  a cada mensagem e, passado isso, o robô responde e segue até ela voltar a
+  escrever; a espera acaba no fim do expediente. O agente recusa com
+  `team_hold` (`why`, `until`, `by`) e a fila da porta pergunta antes em `POST
+  /api/sdr/agent/holds` (`{ leadIds }` → `holds` e `answered`, os leads que uma
+  pessoa já respondeu). `send` recusa `human_answered` também quando a SDR
+  respondeu pelo CRM novo. Com o cérebro daqui no comando, a decisão vira
+  `team-hold`, sem carimbo, e a varredura (`resumeStalled`) volta nela.
+- **Motor (`sdr-flow.js`).** 1h: retomada diária por template a partir das 9h
+  nos dias úteis da dona (`dailyRetomada`, revezando
+  `templates.dailyRetomada`); o 2º toque, a escada e a campanha do backlog não
+  tocam lead com dona, e a escada pega quem venceu os 7 dias sem call. 3c: o
+  no-show fica com o robô enquanto ele remarca e passa às SDRs depois de um dia
+  sem resposta (`noshowHandoffHours`), no lugar da 2ª tentativa (3b). 5:
+  reativação de sexta (`fridayReactivation`, até 300 leads parados, uma vez por
+  mês por lead; resposta até 17h volta pro Novo lead). `campaignBlocked` é a
+  saúde do número e o disjuntor das duas campanhas.
+- **Dono da call:** a call que o robô marca na janela da dona fica no nome dela
+  (`applyStageMove`).
+Sem `teamHours`, nada disso age e o robô é o de antes. Testes em `sdr-team.test.js`.
+
 **Cancelamento do SDR (21/09/2026):** quando o lead cancela ou avisa que não
 poderá comparecer, `sdr-brain.js` cancela a call pelo fluxo canônico, libera
 reservas e pergunta se ele gostaria de remarcar, sem oferecer horários nesse
