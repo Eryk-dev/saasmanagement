@@ -34,6 +34,15 @@ test("régua: só libera com LeverPrice vendido, assinatura ativa e pagamento em
   }
 });
 
+// Nome do plano (08/12/2026): o link, a ficha e o vínculo por e-mail leem o
+// nome ("OEM + Price Essencial"), a liberação do acesso pago não. Cliente como
+// a Op5, com o LeverPrice só no nome, segue esperando liberação à mão.
+test("régua: LeverPrice só no nome do plano não libera o acesso pago", () => {
+  const op5 = cliente({ planCode: "", products: undefined, plan: "OEM + Price Essencial · Anual", dealProduct: "OEM + Price Essencial" });
+  const d = leverpriceReleaseOf(op5, { subs: [ativa], invoices: [paga], now: NOW });
+  assert.deepEqual([d.release, d.reason], [false, "a venda não inclui o LeverPrice"]);
+});
+
 function fakeClient() {
   const calls = [];
   return { calls, configured: () => true, release: async (org, body) => { calls.push({ org, body }); return { org_id: org, changed: true }; } };
