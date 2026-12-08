@@ -30,6 +30,7 @@ test("equipe SDR é nominal e respeita produto, independente de compLevel #R-033
   assert.deepEqual(pools.upper.map((u) => u.id), ["leo", "jonan", "jonathan"]);
   assert.deepEqual(pools.junior.map((u) => u.id), ["vit"]);
   assert.deepEqual(pools.priceJunior.map((u) => u.id), ["us_ric", "us_edu", "us_vini"]);
+  assert.deepEqual(pools.oemJunior.map((u) => u.id), ["vit", "us_edu", "us_vini"]);
 });
 
 // Oferta espontânea (Leo, 30/09): HOJE com 2h de folga + o próximo dia útil.
@@ -76,45 +77,52 @@ test("lead de Lever Price nunca vai pro Vitor; S/A/B e sem nota ficam com os de 
 
 // Leo, 24/11/2026: OEM com nota C, D ou E abre a agenda do Eduardo junto com a
 // do Vitor. OEM S segue com os de cima; OEM sem nota, só com o Vitor;
-// Ricardo e Vinicius continuam fora do OEM.
+// o Ricardo continua fora do OEM.
 // Leo, 02/12/2026: OEM com nota A ou B também é do Vitor primeiro, só dele.
-test("OEM C/D/E vai pro Vitor e pro Eduardo; A/B e sem nota só Vitor; S com os de cima #R-033", async () => {
+// Leo, 08/12/2026: o Vinicius entra no OEM C/D/E junto com Vitor e Eduardo.
+test("OEM C/D/E vai pro Vitor, Eduardo e Vinicius; A/B e sem nota só Vitor; S com os de cima #R-033", async () => {
   const repo = await world();
   const lead = { id: "o1", saas: "leverads", sourcePain: "oem" };
   for (const grade of ["S", "A", "B", "C", "D", "E", null]) {
     const oem = await sdrSlotsForLead(repo, { ...options, grade, lead });
     assert.ok(oem.slots.length);
-    assert.ok(oem.slots.every((s) => !["us_ric", "us_vini"].includes(s.closer)), `OEM nota ${grade} fora do Ricardo e do Vinicius`);
+    assert.ok(oem.slots.every((s) => s.closer !== "us_ric"), `OEM nota ${grade} fora do Ricardo`);
+    if (!["C", "D", "E"].includes(grade)) assert.ok(oem.slots.every((s) => s.closer !== "us_vini"), `OEM nota ${grade} fora do Vinicius`);
     if (grade === "S") assert.ok(oem.slots.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "OEM nota S com os de cima");
     else if (["A", "B"].includes(grade)) {
       assert.equal(oem.pool, "junior");
       assert.ok(oem.slots.every((s) => s.closer === "vit"), `OEM nota ${grade} só no Vitor`);
     } else if (grade) {
       assert.equal(oem.pool, "junior");
-      assert.ok(oem.slots.every((s) => ["vit", "us_edu"].includes(s.closer)), `OEM nota ${grade} com Vitor ou Eduardo`);
+      assert.ok(oem.slots.every((s) => ["vit", "us_edu", "us_vini"].includes(s.closer)), `OEM nota ${grade} com Vitor, Eduardo ou Vinicius`);
     } else assert.ok(oem.slots.every((s) => s.closer === "vit"), "OEM sem nota segue só no Vitor");
   }
-  // Carga do dia desempata: a call do Vitor empurra a oferta pro Eduardo, e vice-versa.
+  // Carga do dia desempata: cada call marcada empurra a oferta pro próximo dos três.
   const vistos = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const { slots } = await sdrSlotsForLead(repo, { ...options, grade: "D", lead });
     vistos.push(slots[0].closer);
     await repo.create("leads", { id: `o-b${i}`, saas: "leverads", stage: "Call", closer: slots[0].closer, callAt: `2026-09-21T1${5 + i}:00` });
   }
-  assert.deepEqual(new Set(vistos), new Set(["vit", "us_edu"]));
-  // Os de cima só entram no dia em que os dois lotam.
+  assert.deepEqual(new Set(vistos), new Set(["vit", "us_edu", "us_vini"]));
+  // Os de cima só entram no dia em que os três lotam.
   await repo.create("agenda_blocks", { id: "ve", users: ["vit"], recur: "once", date: "2026-09-22", allDay: true });
   const soVitorLotado = await sdrSlotsForLead(repo, { ...options, grade: "C", lead });
-  assert.ok(soVitorLotado.slots.filter((s) => s.at.startsWith("2026-09-22T")).every((s) => s.closer === "us_edu"), "amanhã fica com o Eduardo");
+  const amanhaSemVitor = soVitorLotado.slots.filter((s) => s.at.startsWith("2026-09-22T"));
+  assert.ok(amanhaSemVitor.length && amanhaSemVitor.every((s) => ["us_edu", "us_vini"].includes(s.closer)), "amanhã fica com Eduardo e Vinicius");
   await repo.update("agenda_blocks", "ve", { users: ["vit", "us_edu"] });
-  const osDoisLotados = await sdrSlotsForLead(repo, { ...options, grade: "C", lead });
-  assert.equal(osDoisLotados.pool, "junior+upper");
-  const amanha = osDoisLotados.slots.filter((s) => s.at.startsWith("2026-09-22T"));
-  assert.ok(amanha.length && amanha.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "os dois lotados sobe pros de cima");
+  const soVinicius = await sdrSlotsForLead(repo, { ...options, grade: "C", lead });
+  const amanhaVini = soVinicius.slots.filter((s) => s.at.startsWith("2026-09-22T"));
+  assert.ok(amanhaVini.length && amanhaVini.every((s) => s.closer === "us_vini"), "Vitor e Eduardo lotados: amanhã é do Vinicius");
+  await repo.update("agenda_blocks", "ve", { users: ["vit", "us_edu", "us_vini"] });
+  const osTresLotados = await sdrSlotsForLead(repo, { ...options, grade: "C", lead });
+  assert.equal(osTresLotados.pool, "junior+upper");
+  const amanha = osTresLotados.slots.filter((s) => s.at.startsWith("2026-09-22T"));
+  assert.ok(amanha.length && amanha.every((s) => ["leo", "jonan", "jonathan"].includes(s.closer)), "os três lotados sobe pros de cima");
 });
 
 // Leo, 02/12/2026: a régua do dia vale pro OEM A/B igual vale pro resto do
-// Vitor. Dia lotado dele sobe pros de cima (o Eduardo não entra), e A/B de
+// Vitor. Dia lotado dele sobe pros de cima (Eduardo e Vinicius não entram), e A/B de
 // outra dor (Ads, sem dor) segue com os de cima.
 test("OEM A/B só sobe pros de cima no dia em que o Vitor lota; A/B de outra dor não desce; sem o Vitor volta pros de cima #R-033", async () => {
   const repo = await world();
