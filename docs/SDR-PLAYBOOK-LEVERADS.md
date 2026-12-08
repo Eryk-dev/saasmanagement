@@ -3,7 +3,7 @@
 GERADO de `packages/api/src/sdr/sdr-rules.js` (`node src/sdr/sdr-rules.js --write`). Não edite à mão: o
 teste `sdr-rulebook.test.js` recusa o arquivo quando ele difere do registro.
 
-95 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
+96 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
 origem (data, quem pediu, PR ou print), o enunciado, os estados da conversa e o roteiro em que vale, a camada
 que a executa e as exceções. Toda regra ativa tem pelo menos um teste ou cena com a tag `#R-nnn`.
 
@@ -321,6 +321,12 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Origem: 2026-12-07, Leo ("7 dias uteis dela" (resposta 12, 07/12 22:07))
 - Regra: Com teamHours ligado, a call que o robô marca enquanto uma pessoa é a dona do lead (os 7 dias úteis dela) entra no nome DELA (owner), não no do Robô SDR. Fora dessa janela vale a regra de 07/12: quem agenda vira o SDR do card.
 - Vale em: estados todos; roteiro todos; executada por effects
+
+### R-131 · Bloqueio e compromisso da Agenda do CRM novo tiram o horário da oferta
+
+- Origem: 2026-12-08, Leo ("ele ta marcando call em horario de agenda bloqueado" (WhatsApp, 08/12 13:02))
+- Regra: Bloqueio e compromisso que a equipe cria na Agenda do CRM novo ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.
+- Vale em: estados todos; roteiro todos; executada por agenda
 
 ## Preço
 

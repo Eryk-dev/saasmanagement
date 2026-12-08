@@ -319,6 +319,16 @@ cérebro daqui):
   sexta). Gravação silenciosa (sem acordar o tempo real). A ponte grava
   sempre; os leitores só olham `sdrTeam` com `teamHours` ligado. Ligação em que
   a pessoa falou com o lead (`talk`) conta como fala, igual à mensagem.
+- **A agenda bloqueada no CRM novo (08/12/2026, R-131).** Bloqueio e
+  compromisso que a equipe cria na Agenda do CRM novo não vêm pro
+  `agenda_blocks` daqui, e o robô marcava call por cima. A mesma ponte manda as
+  ocorrências dos próximos 60 dias, já aberta a repetição, em `POST
+  /api/sdr/agent/blocks` (`{ blocks: [{ user, date, allDay, fromHour, toHour }]
+  }`, `user` = `users.id`; a lista troca a anterior inteira e item torto recusa
+  o lote). Ficam em `app_config/agenda_blocks_crm_novo`, fora do
+  `agenda_blocks` (o Espelho o copia de volta pro CRM novo e o bloqueio
+  apareceria duas vezes lá). `slotsForLead` (`crm/agenda-slots.js`) soma os
+  dois: vale pro agente, pro robô daqui e pra grade de horários livres.
 - **Espera (`teamHold`).** No horário delas: lead novo espera 10 min por uma
   pessoa (o 1º toque espera 3); lead com dona espera 30 min pela resposta dela
   a cada mensagem e, passado isso, o robô responde e segue até ela voltar a
