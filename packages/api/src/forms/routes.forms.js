@@ -23,6 +23,7 @@ import { findDuplicateLead, dedupMergePatch } from "../crm/lead-dedup.js";
 import { referralFromRef, logReferralCollected } from "../customers/referrals.js";
 import { raiseNewLeadAlert } from "../whatsapp/wa-call-flow.js";
 import { dutyPhone } from "../whatsapp/off-hours-duty.js";
+import { isTeamTime, teamHoursOf } from "../sdr/sdr-team.js";
 import { UPSTREAM_FAILED, NOT_CONFIGURED } from "../platform/http-status.js";
 
 // Snapshot da classificação pro payload do lead. Devolve null (e não um objeto
@@ -311,7 +312,15 @@ export function registerFormRoutes(app, repo, opts = {}) {
       if (crmLever?.configured()) void crmLever.leadNew();
     }
 
-    return reply.code(201).send({ ok: true, id: submission.id });
+    // LIGAÇÃO EM 1 MINUTO (Leo, 08/12/2026): form com `thanks.callNow`, lead
+    // qualificado e horário das SDRs = a página mostra "vamos te ligar agora"
+    // no lugar do WhatsApp automático. O horário é o MESMO do robô SDR
+    // (sdrBot.teamHours, sdr-team.js), que nessa hora já espera 10 min pra
+    // uma pessoa pegar o lead antes de falar. Fora dele (noite, fim de semana,
+    // feriado) o form segue mandando pro WhatsApp e o robô atende.
+    const callNow = !!form.thanks?.callNow && !disqualified && !exit
+      && isTeamTime({ teamHours: teamHoursOf(product?.sdrBot?.teamHours) }, now());
+    return reply.code(201).send({ ok: true, id: submission.id, ...(callNow ? { callNow: true } : {}) });
   });
 
   // Telemetria de funil (drop-off por etapa). A página pública manda eventos

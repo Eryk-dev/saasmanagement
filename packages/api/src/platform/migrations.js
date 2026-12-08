@@ -2667,6 +2667,12 @@ export async function runStartupMigrations(repo) {
     console.error("[migration] ensureFormRamoIntencao falhou:", err?.message || err);
   }
   try {
+    const n = await ensureFormCallNow(repo);
+    if (n) console.log(`[migration] "vamos te ligar agora" ligado em ${n} formulário(s)`);
+  } catch (err) {
+    console.error("[migration] ensureFormCallNow falhou:", err?.message || err);
+  }
+  try {
     const n = await ensureContractsNoAdDeletionClause(repo);
     if (n) console.log(`[migration] cláusula de exclusão de anúncios por inadimplência removida de ${n} modelo(s) de contrato`);
   } catch (err) {
@@ -3433,6 +3439,26 @@ export async function ensureFormPrefillV2(repo) {
     await repo.update("forms", id, { thanks: { ...(form.thanks || {}), whatsappPrefill: PREFILL[linha] } });
     changed++;
   }
+  return changed;
+}
+
+// ── Ligação em 1 minuto nos três formulários v2 (Leo, 08/12/2026) ─────────
+// No horário das SDRs a tela final vira "alguém do nosso time vai te ligar
+// agora" com 1 minuto de contagem, e o WhatsApp vira botão (form-page.js,
+// CALL_NOW_JS). Liga `thanks.callNow` uma vez só (marcador): quem desligar
+// depois pela tela do form não é religado no próximo deploy.
+export async function ensureFormCallNow(repo) {
+  const FLAG = "form_call_now_v1";
+  if (await repo.get("app_config", FLAG).catch(() => null)) return 0;
+  const { FORM_IDS } = await import("../forms/forms-v2.leverads.js");
+  let changed = 0;
+  for (const id of Object.values(FORM_IDS)) {
+    const form = await repo.get("forms", id).catch(() => null);
+    if (!form || form.thanks?.callNow) continue;
+    await repo.update("forms", id, { thanks: { ...(form.thanks || {}), callNow: true } });
+    changed++;
+  }
+  await repo.create("app_config", { id: FLAG, at: new Date().toISOString(), changed });
   return changed;
 }
 

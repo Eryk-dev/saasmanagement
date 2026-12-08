@@ -186,6 +186,9 @@ export function formV2(linha) {
       whatsappMsg: "Te levando pro WhatsApp, é só enviar a mensagem que já está pronta.",
       whatsappAuto: true,
       whatsappPrefill: PREFILL[linha],
+      // No horário das SDRs: "vamos te ligar agora" com 1 minuto de contagem
+      // (Leo, 08/12/2026; ver ensureFormCallNow).
+      callNow: true,
     },
     mapping: { ...MAPPING },
     // Marca a linha de origem: a classificação usa pra detectar porta errada.

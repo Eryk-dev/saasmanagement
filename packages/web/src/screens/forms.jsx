@@ -573,6 +573,10 @@ function FormEditor({ form, saasId, onDone, onCancel }) {
               <input type="checkbox" checked={!!draft.thanks?.whatsappAuto} onChange={(e) => set({ thanks: { ...draft.thanks, whatsappAuto: e.target.checked } })} />
               Abrir o WhatsApp automaticamente ao finalizar (encaminha o lead pro chat com a mensagem pronta)
             </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", marginTop: 8 }}>
+              <input type="checkbox" checked={!!draft.thanks?.callNow} onChange={(e) => set({ thanks: { ...draft.thanks, callNow: e.target.checked } })} />
+              No horário das SDRs, mostrar "vamos te ligar agora" com 1 minuto de contagem (o WhatsApp vira botão; fora do horário segue o automático)
+            </label>
           </div>
 
           <div className="kicker" style={sectionTitle}>Tela final (não qualificado)</div>

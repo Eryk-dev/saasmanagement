@@ -91,6 +91,33 @@ const fontHref = (font) => {
 // que erra fácil e o teste roda ela isolada. Com desvio no form, o total NÃO é
 // o número de perguntas: é o tamanho do CAMINHO desta pessoa. Contando tudo, o
 // ramo de quem não vende anunciava 8 etapas numa jornada de 5.
+// LIGAÇÃO EM 1 MINUTO (Leo, 08/12/2026). No horário das SDRs, quem passa no
+// perfil vê "alguém do nosso time vai te ligar agora" com 1 minuto de contagem,
+// e o WhatsApp vira botão (a aba fica com a contagem). Quem decide se é horário
+// é o servidor, na resposta do envio, com a MESMA regra do robô SDR
+// (sdr-team.js: seg a qui 8h–22h, sex 8h–17h, feriado é do robô). Fora disso,
+// nada muda: WhatsApp automático e o robô atende. Partes puras ficam aqui pro
+// teste rodar isoladas.
+export const CALL_NOW_JS = `
+  var CALL_SECONDS = 60;
+  // A mensagem pronta ganha "estou esperando a ligação" ANTES do resumo. O
+  // começo ("quero saber mais sobre…") fica igual: é por ele que o robô SDR
+  // reconhece a mensagem do formulário (sdr-signals.js, FORM_MSG_RX).
+  var CALL_LINE = 'Estou esperando a ligação de vocês.';
+  function callPrefill(text) {
+    var t = String(text || '');
+    if (!t) return '';
+    var mark = ' Minha operação:';
+    var i = t.indexOf(mark);
+    if (i !== -1) return t.slice(0, i) + ' ' + CALL_LINE + t.slice(i);
+    return t + ' ' + CALL_LINE;
+  }
+  // Segundos que faltam até o prazo, pelo relógio: quem volta do WhatsApp vê o
+  // tempo certo, por mais que o navegador tenha segurado a aba em segundo plano.
+  function callLeft(deadline, nowMs) { return Math.max(0, Math.ceil((deadline - nowMs) / 1000)); }
+  function mmss(sec) { var m = Math.floor(sec / 60), r = sec % 60; return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r; }
+`;
+
 export const PROGRESS_JS = `
   // Destino projetado de uma tela: a resposta quando existe; quando a pessoa
   // ainda não chegou ali, assume a PRIMEIRA opção (é o caminho principal, e é
@@ -347,6 +374,30 @@ ${googleAdsHead(googleAds)}
   .wa-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 20px; padding: 13px 22px; border-radius: var(--radius); background: #1FA855; color: #ffffff; font-weight: 600; font-size: 15px; text-decoration: none; transition: background-color .12s; }
   .wa-cta:hover { background: #178c46; }
   .wa-cta svg { width: 20px; height: 20px; }
+  /* Ligação em 1 minuto: contagem num anel, aviso de número desconhecido e o
+     WhatsApp como segunda ação (contorno) até o minuto acabar. */
+  .call-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 8px; }
+  .call-wrap .eyebrow { margin-bottom: 14px; }
+  .ring { position: relative; width: 168px; height: 168px; margin: 28px 0 22px; }
+  .ring svg.track { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 6; }
+  .ring .bg { stroke: var(--line); }
+  .ring .fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+  .ring-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  .ring-num { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 44px; line-height: 1; letter-spacing: -.03em; color: var(--fg); }
+  .ring-lbl { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-4); }
+  .ring-phone { color: var(--accent); animation: ringshake 1.6s ease-in-out infinite; }
+  @keyframes ringshake { 0%,60%,100% { transform: rotate(0); } 10%,30%,50% { transform: rotate(-12deg); } 20%,40% { transform: rotate(12deg); } }
+  .ring.over .fg { stroke: var(--line-2); }
+  .ring.over .ring-num { font-size: 28px; color: var(--ink-3); }
+  .call-tip { display: flex; gap: 10px; align-items: flex-start; text-align: left; max-width: 400px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+  .call-tip svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
+  .call-sep { width: 100%; max-width: 400px; height: 1px; background: var(--line); margin: 28px 0 4px; }
+  .call-wa-lbl { font-size: 14px; color: var(--ink-3); margin-top: 16px; max-width: 400px; line-height: 1.55; }
+  .wa-cta.big { width: 100%; max-width: 400px; }
+  .wa-cta.ghost { background: transparent; color: #178c46; box-shadow: inset 0 0 0 1.5px #1FA855; margin-top: 12px; }
+  .wa-cta.ghost:hover { background: rgba(31,168,85,.08); }
+  @media (prefers-reduced-motion: reduce) { .ring-phone { animation: none; } .ring .fg { transition: none; } }
   .hp { position: absolute; left: -9999px; opacity: 0; height: 0; width: 0; pointer-events: none; }
 </style>
 </head>
@@ -391,6 +442,7 @@ ${googleAdsHead(googleAds)}
     return out;
   }
 ${PROGRESS_JS}
+${CALL_NOW_JS}
 
   // Telemetria de funil (drop-off por etapa): eventos anônimos por sessão de
   // visita, deduplicados no client (voltar não recontam) e enviados via
@@ -891,13 +943,22 @@ ${PROGRESS_JS}
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     }).then(function (r) {
-      if (!r.ok) return r.json().then(function (b) { throw new Error((b && b.error) || ('Erro ' + r.status)); });
+      return r.json().catch(function () { return {}; }).then(function (b) {
+        if (!r.ok) throw new Error((b && b.error) || ('Erro ' + r.status));
+        return b || {};
+      });
+    }).then(function (b) {
       track('submit');
-      mode = 'done'; cur = -1; render();
-      // Encaminhamento só na tela positiva (desqualificado não vai). O WhatsApp
-      // com o resumo do lead tem prioridade sobre o redirect de URL.
+      // Ligação em 1 minuto: o servidor diz se é horário das SDRs (b.callNow).
+      // Só na tela positiva e com WhatsApp pra oferecer como segunda ação.
       var tk = (!rejected && !exitKey && F.thanks) || null;
       var waNum = tk ? waDigits(tk.whatsapp) : '';
+      callNow = !!(b.callNow && tk && waNum);
+      if (callNow) callDeadline = Date.now() + CALL_SECONDS * 1000;
+      mode = 'done'; cur = -1; render();
+      if (callNow) return; // a pessoa fica na contagem; o WhatsApp é botão
+      // Encaminhamento só na tela positiva (desqualificado não vai). O WhatsApp
+      // com o resumo do lead tem prioridade sobre o redirect de URL.
       var waText = waNum && tk.whatsappPrefill ? interpWa(tk.whatsappPrefill) : '';
       if (waText && tk.whatsappAuto) {
         setTimeout(function () { window.top.location.href = 'https://wa.me/' + waNum + '?text=' + encodeURIComponent(waText); }, 1200);
@@ -911,7 +972,70 @@ ${PROGRESS_JS}
     });
   }
 
+  // ===== Ligação em 1 minuto (helpers puros em CALL_NOW_JS) =====
+  var callNow = false;
+  var callDeadline = 0;
+  var callTick = null;
+  var WA_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2zm0 18.05h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.11.82.83-3.04-.2-.31a8.18 8.18 0 0 1-1.26-4.36c0-4.54 3.7-8.23 8.24-8.23 2.2 0 4.27.86 5.82 2.42a8.19 8.19 0 0 1 2.41 5.82c0 4.54-3.69 8.23-8.21 8.23zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.12-.16.25-.64.81-.79.98-.14.16-.29.18-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.5.11-.11.25-.29.37-.43.13-.14.17-.25.25-.41.08-.16.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.4-.42-.56-.43-.14-.01-.31-.01-.47-.01-.16 0-.43.06-.65.31-.22.25-.86.84-.86 2.05 0 1.21.88 2.38 1 2.54.12.16 1.73 2.64 4.2 3.7.59.25 1.04.4 1.4.52.59.19 1.12.16 1.54.1.47-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.06-.11-.22-.17-.47-.29z"/></svg>';
+  var PHONE_ICON = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+  function renderCallNow() {
+    var t = F.thanks || {};
+    var waNum = waDigits(t.whatsapp);
+    var waText = callPrefill(interpWa(t.whatsappPrefill));
+    var nome = String(answers[F.nameKey || 'nome'] || '').trim().split(' ')[0];
+    var left = callLeft(callDeadline, Date.now());
+    var over = left <= 0;
+    var s = el('div', 'fade');
+    s.appendChild(topBar(false, false));
+    var wrap = el('div', 'call-wrap');
+    wrap.appendChild(el('div', 'eyebrow', 'Perfil aprovado'));
+    wrap.appendChild(el('h1', 'q', over
+      ? fmt((nome ? nome + ', já' : 'Já') + ' já a gente *te liga*.')
+      : fmt((nome ? nome + ', alguém' : 'Alguém') + ' do nosso time vai te *ligar agora*.')));
+    var C = 2 * Math.PI * 76;
+    var ring = el('div', over ? 'ring over' : 'ring',
+      '<svg class="track" width="168" height="168" viewBox="0 0 168 168" aria-hidden="true"><circle class="bg" cx="84" cy="84" r="76"/>'
+      + '<circle class="fg" cx="84" cy="84" r="76" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - left / CALL_SECONDS)).toFixed(1) + '"/></svg>'
+      + '<div class="ring-in"><span class="ring-phone">' + PHONE_ICON + '</span>'
+      + '<span class="ring-num">' + (over ? 'Na fila' : mmss(left)) + '</span>'
+      + '<span class="ring-lbl">' + (over ? 'você é o próximo' : 'ligando em') + '</span></div>');
+    wrap.appendChild(ring);
+    wrap.appendChild(el('div', 'call-tip',
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>'
+      + '<span>' + (over
+        ? 'Nosso time está terminando outra ligação e você é o próximo. Deixe o celular por perto.'
+        : 'Deixe o celular por perto e <b>atenda mesmo se o número for desconhecido</b>. É a gente.') + '</span>'));
+    if (!over) wrap.appendChild(el('div', 'call-sep'));
+    wrap.appendChild(el('div', 'call-wa-lbl', over
+      ? 'Se preferir, chama a gente no WhatsApp. A mensagem já vai pronta com o resumo do seu perfil.'
+      : 'Enquanto isso, manda um oi no WhatsApp. A mensagem já vai pronta com o resumo do seu perfil.'));
+    var wa = el('a', over ? 'wa-cta big' : 'wa-cta ghost big', WA_ICON + (over ? ' Chamar no WhatsApp' : ' Mandar oi no WhatsApp'));
+    wa.href = 'https://wa.me/' + waNum + (waText ? '?text=' + encodeURIComponent(waText) : '');
+    wa.target = '_blank';
+    wa.rel = 'noopener noreferrer';
+    wrap.appendChild(wa);
+    s.appendChild(wrap);
+    root.appendChild(s);
+    // A cada segundo muda só o número e o anel: redesenhar a tela repetiria a
+    // animação de entrada e a tela piscaria. Ela só é refeita ao zerar.
+    clearTimeout(callTick);
+    if (over) return;
+    var numEl = ring.querySelector('.ring-num');
+    var fgEl = ring.querySelector('.fg');
+    function tick() {
+      if (mode !== 'done' || !callNow || !numEl.isConnected) return;
+      var l = callLeft(callDeadline, Date.now());
+      if (l <= 0) { render(); return; }
+      numEl.textContent = mmss(l);
+      fgEl.setAttribute('stroke-dashoffset', (C * (1 - l / CALL_SECONDS)).toFixed(1));
+      if (window.__EMBED__) postHeight();
+      callTick = setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+    }
+    callTick = setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  }
+
   function renderDone() {
+    if (callNow && !rejected && !exitKey) { renderCallNow(); return; }
     // Desqualificado: usa a tela reject (copy de descarte, ícone neutro, sem
     // redirect). Caso contrário, a tela thanks positiva de sempre.
     var saida = exitKey && F.exits ? F.exits[exitKey] : null;
