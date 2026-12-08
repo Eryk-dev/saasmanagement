@@ -3,7 +3,7 @@
 GERADO de `packages/api/src/sdr/sdr-rules.js` (`node src/sdr/sdr-rules.js --write`). Não edite à mão: o
 teste `sdr-rulebook.test.js` recusa o arquivo quando ele difere do registro.
 
-89 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
+95 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
 origem (data, quem pediu, PR ou print), o enunciado, os estados da conversa e o roteiro em que vale, a camada
 que a executa e as exceções. Toda regra ativa tem pelo menos um teste ou cena com a tag `#R-nnn`.
 
@@ -316,6 +316,12 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Regra: De 30 minutos antes a 60 minutos depois do horário marcado não há teto, escada de preço nem handoff por repetição. Lead sozinho na sala recebe resposta na hora, alerta e notificação pro closer.
 - Vale em: estados janela_da_call; roteiro todos; executada por state, intent, alerta
 
+### R-130 · Call que o robô marca nos dias da SDR fica no nome dela
+
+- Origem: 2026-12-07, Leo ("7 dias uteis dela" (resposta 12, 07/12 22:07))
+- Regra: Com teamHours ligado, a call que o robô marca enquanto uma pessoa é a dona do lead (os 7 dias úteis dela) entra no nome DELA (owner), não no do Robô SDR. Fora dessa janela vale a regra de 07/12: quem agenda vira o SDR do card.
+- Vale em: estados todos; roteiro todos; executada por effects
+
 ## Preço
 
 ### R-050 · Preço: a base pode, o valor exato só na call
@@ -490,6 +496,18 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Regra: Toda decisão da IA do tipo responder, humano ou silencio passa por uma segunda leitura antes de sair, com o mesmo núcleo de regras, a mesma conversa e o rascunho. O revisor tem UM papel: não deixar perder agenda. Ele só reprova por quatro motivos: não marcou o horário que o lead escolheu ou pediu e está na lista; passou pra gente o que dava pra responder; ficou calado diante de pergunta, dia ou hora; não convidou o lead que já engajou. Reescrever a resposta não é motivo (no 2º ensaio foi onde ele inventou funcionalidade e limitação do produto). O código só aceita a correção que bate com o motivo e é ganho de agenda: o revisor nunca tira a oferta de horário, nunca passa pra gente, nunca silencia e nunca desmarca, e não desfaz o "humano" quando o lead pediu uma pessoa, uma ligação ou pra parar. Estilo, repetição e pontuação não são com ele (o 1º ensaio, com um revisor que conferia tudo, mexeu em 43% das respostas e tirou a oferta 12 vezes contra 1 convite a mais: deixava o robô mais cauteloso). A decisão corrigida volta no mesmo contrato (ids da lista, oferta escrita pelo motor) e passa por todas as travas de sempre. Marcar, remarcar e desmarcar não passam por ele. Liga por config (reviewMode): desligado, só registra (a original sai) ou corrige. Falha do revisor nunca segura a resposta. Cada correção e cada reprovação recusada ficam no registro do dia (sdr_review_<produto>_<dia>).
 - Vale em: estados todos; roteiro todos; executada por gate
 
+### R-125 · Horário das SDRs: o robô espera a pessoa
+
+- Origem: 2026-12-07, Leo (caderno e texto de 07/12 (SDR das 8h às 22h, robô de noite e no fim de semana); respostas 1, 2 e 3 no WhatsApp do Eryk)
+- Regra: Com teamHours ligado, as SDRs agendam de segunda a quinta das 8h às 22h e na sexta das 8h às 17h; noite, fim de semana e feriado nacional são do robô. No horário delas, o 1º toque do lead novo espera 3 min, e se uma pessoa discou, pegou no Aeroporto, escreveu ou falou com o lead, o robô espera até 10 min da chegada; ninguém falou com ele até lá, o robô assume. Lead com dona (a pessoa que escreveu ou falou com ele, por 7 dias úteis contados do dia em que pegou): a cada mensagem do lead o robô espera 30 min pela resposta dela; passou disso, responde seguindo a conversa e continua até ela voltar a escrever. A espera acaba no fim do expediente delas, quanto faltasse. Vale pro agente (recusa team_hold com a hora em que ele pode), pra fila da porta (POST /api/sdr/agent/holds, que também diz qual lead uma pessoa já respondeu: esse job fecha sem o agente) e pro robô daqui quando ele está no comando (decisão team-hold, sem carimbo, a varredura volta nela). Lead que escreveu e que uma pessoa discou: o 1º toque não sai junto com a resposta do agente no fim dos 10 min, só 10 min depois se o agente não respondeu. O no-show que o robô está remarcando não espera ninguém (R-128).
+- Vale em: estados todos; roteiro todos; executada por state, flow
+
+### R-126 · O robô enxerga o que as SDRs fazem no CRM novo
+
+- Origem: 2026-12-07, Leo (29 dos 70 leads em que Ana e Manuela escreveram pelo CRM novo de 30/11 a 07/12 tiveram o robô respondendo por cima)
+- Regra: O WhatsApp de pessoa, as ligações do discador e o "Eu ligo" do Aeroporto, que moram no CRM novo, chegam ao lead pela ponte do OpenBot (POST /api/sdr/agent/team, carimbos em lead.sdrTeam) e valem como fala humana: 1º toque de pessoa (o robô não toca por cima), 2º toque que não sai, âncora da escada, corte pra Nutrição que espera, resgate de no-show que não sai e resposta do agente recusada com human_answered. A ligação só conta como fala quando a pessoa falou com o lead (e aí conta igual à mensagem, inclusive pra recusa do agente e pro corte); discar sem atender e o "Eu ligo" só seguram o 1º toque. A ponte grava sempre, mas sem teamHours no produto ninguém lê os carimbos: o robô é o de antes. Carimbo com hora no futuro é descartado.
+- Vale em: estados todos; roteiro todos; executada por state, flow, effects
+
 ## Toques e retomada
 
 ### R-100 · Primeiro toque 24/7, um minuto depois do cadastro
@@ -527,6 +545,18 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Origem: 2026-08-22, Leo (#735 (saudação automática))
 - Regra: Resposta do lead ao 1º toque do robô (até 72h) vira pop-up quente pra gente; 1º toque feito por humano não gera alerta do robô.
 - Vale em: estados todos; roteiro todos; executada por flow, alerta
+
+### R-127 · Retomada diária nos 7 dias úteis da dona do lead
+
+- Origem: 2026-12-07, Leo ("a cada 24h o robô manda uma retomada nos 7 dias úteis das SDRs"; respostas 4, 5 e 9 (textos aprovados às 22:17))
+- Regra: Enquanto uma pessoa é a dona do lead, o robô reabre a conversa PRA ELA uma vez por dia útil, a partir das 9h (o horário de cada lead se espalha até as 10h), quando o lead não respondeu a última mensagem e ninguém falou com ele no dia. O dia em que ela pegou o lead não conta. Sempre por template aprovado, revezando a retomada de sempre e os 4 textos de 07/12, nunca o mesmo do dia útil anterior; lead sem nome pra chamar leva só a de sempre, dia sim, dia não. No-show só entra depois de passado a ela (R-128) ou de uma pessoa assumir o furo. Não mexe no card nem no dono. Fica de fora: lead com call marcada, retorno combinado, quem disse que não quer, Nutrição e Desqualificado. Enquanto a dona existe, o 2º toque, a escada e a campanha do backlog não tocam o lead; vencidos os 7 dias úteis sem call, o lead é do robô e entra na escada (3/8/13 dias e Nutrição). Chave própria (dailyRetomada), até 150 por dia.
+- Vale em: estados todos; roteiro todos; executada por flow, template
+
+### R-129 · Reativação de sexta
+
+- Origem: 2026-12-07, Leo ("toda sexta de manhã o robô reativa a base" (sexta sem anúncio no Facebook); resposta 7)
+- Regra: Na sexta (dia útil), nas meias horas das 9h às 11h30, o robô reabre a conversa com até 300 leads parados (Nutrição, Qualificando e No show; 7 dias sem mensagem e sem mudar de etapa), primeiro quem já conversou com a gente e depois os mais novos, com a retomada de novidades. Cada lead no máximo uma vez a cada 30 dias. Fica de fora quem tem dona, call marcada, retorno combinado ou disse que não quer. Quem responde no horário das SDRs (até as 17h) volta pro Novo lead e vai pra elas como lead novo (10 min pra uma pessoa pegar, R-125); depois das 17h o robô atende. Parado também quer dizer nenhuma ligação ou mensagem de pessoa pelo CRM novo em 7 dias. Lead que outra seção tocou no mesmo ciclo (a escada, a retomada) fica pra depois, e quem foi reativado não leva a campanha do backlog na mesma semana. Para sozinha com o número sinalizado, template vermelho ou o disjuntor de falhas, como a campanha do backlog. Chave própria (fridayReactivation).
+- Vale em: estados todos; roteiro todos; executada por flow, template
 
 ## Confirmação da call e no-show
 
@@ -571,6 +601,12 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Origem: 2026-11-05, Leo (varredura 05/11 (Rinaldo: call de 20/10, reenviou o form em 05/11 e ouviu "segue marcada pra terça (20/10)" e depois "pode ser sim" sem horário; Rita idem))
 - Regra: Horário marcado que passou há mais de 60 minutos sem desfecho no card não é conversa marcada pra conversa: o cérebro trata como SEM call (nenhuma trava de "conversa marcada" vale, a agenda vai no prompt) e, quando o lead volta — reenvia o formulário, pede pra remarcar, diz que o horário passou —, reconhece em uma frase que não aconteceu e oferece o par; a remarcação arquiva a antiga em callHistory. O card não se move (R-115).
 - Vale em: estados pos_call; roteiro todos; executada por state, prompt, guard, effects
+
+### R-128 · No-show: o robô remarca; um dia sem resposta, vai pras SDRs
+
+- Origem: 2026-12-07, Leo ("no-show o robô faz o primeiro contato"; resposta 8 ("o robô é responsável por remarcar; sem retorno no dia 1, vai pras SDRs"))
+- Regra: Com teamHours ligado, o resgate do no-show segue o de sempre (dois horários com a janela aberta, template fora dela) e o lead fica com o robô enquanto conversa, sem a espera das SDRs. Um dia inteiro sem o lead responder (conta da última mensagem dele), ou uma pessoa que falou com ele pelo CRM novo, e o lead passa às SDRs: a dona (quem falou com ele, ou o SDR do card) ganha 7 dias úteis a partir dali; card marcado pelo próprio robô fica sem dona, na lista de No show do time. A 2ª tentativa do dia seguinte não sai. Furo com mais de 72h sem conversa (o de antes de ligar a regra) não ganha dona; quem respondeu ao resgate segue contando da resposta.
+- Vale em: estados todos; roteiro todos; executada por flow, state
 
 ## Portão de mudança
 

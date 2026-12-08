@@ -24,6 +24,7 @@ import { humanMuteHolds } from "./sdr-state.js";
 import { bookCall, cancelCall } from "./sdr-brain.js";
 import { windowOpenAt } from "./sdr-signals.js";
 import { humanOwnerOf } from "../shared/sdr-bot-user.js";
+import { teamHold, mergeTeamEvents, personOutMs, TEAM_KINDS } from "./sdr-team.js";
 
 const SLOT_RX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const SDR_KINDS = new Set(["novo", "contato", "qualificacao", "call"]); // a região do cérebro nativo (BRAIN_KINDS)
@@ -63,6 +64,10 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
     const users = new Set((await repo.list("users")).map((u) => u.id));
     const lastHumanOut = [...msgs].reverse().find((m) => m.direction === "out" && users.has(m.author));
     if (humanMuteHolds(cfg, lastHumanOut, now().getTime())) return { fail: refuse(409, "human_active") };
+    // Horário das SDRs (R-125): lead novo esperando uma pessoa (10 min) ou a
+    // dona dele com a vez de responder (30 min). `until` = quando o robô pode.
+    const held = teamHold({ cfg, lead, msgs, humanIds: users, nowMs: now().getTime() });
+    if (held) return { fail: refuse(409, "team_hold", held) };
     return { lead, product, cfg, thread, msgs, users };
   }
 
@@ -99,6 +104,9 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
     const confirmedMs = Date.parse(lead.confirmLog?.confirmed || "");
     if (!touchOn(c.cfg, lead) && lead.callConfirmed && Number.isFinite(confirmedMs) && confirmedMs >= Date.parse(lastIn.at || 0) - 5000) return refuse(409, "reminder_confirmed");
     if (msgs.some((m) => m.direction === "out" && users.has(m.author) && Date.parse(m.at || 0) > Date.parse(lastIn.at || 0))) return refuse(409, "human_answered");
+    // A SDR respondeu pelo CRM novo (WhatsApp ou ligação em que falou com ele)
+    // depois da última mensagem do lead (R-126).
+    if (c.cfg?.teamHours && personOutMs(lead, [], users) > Date.parse(lastIn.at || 0)) return refuse(409, "human_answered");
     if (!windowOpenAt(msgs, now().getTime())) return refuse(409, "window_closed");
     const phoneId = thread.waPhoneId || product?.waPhoneId || undefined;
     if (!wa?.configured?.(phoneId)) return refuse(503, "whatsapp_not_configured");
@@ -389,5 +397,68 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
     return { status: 200, body: { ok: true, messageIds: ids } };
   }
 
-  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch };
+  // O que as SDRs fizeram no CRM NOVO (R-126), trazido pela ponte do OpenBot:
+  // WhatsApp de pessoa, ligação (discada ou falada) e "Eu ligo" do Aeroporto.
+  // Cada evento = { leadId, kind: out|dial|talk|claim, at, by } com `by` = id do
+  // usuário daqui. Grava em lead.sdrTeam só o que é mais novo (sdr-team.js);
+  // reenviar o mesmo lote não muda nada.
+  async function team({ events = [] } = {}) {
+    const list = Array.isArray(events) ? events : [];
+    if (list.length > 2000) return refuse(400, "events: até 2000 por chamada");
+    const byLead = new Map();
+    for (const e of list) {
+      const id = String(e?.leadId || "");
+      if (!id || !TEAM_KINDS.includes(e?.kind)) continue;
+      if (!byLead.has(id)) byLead.set(id, []);
+      byLead.get(id).push(e);
+    }
+    const products = new Map();
+    const users = await repo.list("users");
+    // Só SDR do produto do lead vira dona (a régua do schedulerSdr).
+    const isSdrOf = (saas) => (id) => users.some((u) => u.id === id && Array.isArray(u.roles) && u.roles.includes("sdr") && (!u.saas || u.saas === saas));
+    let updated = 0;
+    const missing = [];
+    for (const [id, evs] of byLead) {
+      const lead = await repo.get("leads", id);
+      if (!lead) { missing.push(id); continue; }
+      if (!products.has(lead.saas)) products.set(lead.saas, sdrBotConfig(lead.saas ? await repo.get("products", lead.saas) : null));
+      const next = mergeTeamEvents(lead, evs, products.get(lead.saas), isSdrOf(lead.saas || ""), now().getTime());
+      if (!next) continue;
+      // Silenciosa: chega a cada minuto e nenhuma tela lê isso do SEED.
+      await repo.update("leads", id, { sdrTeam: next }, { silent: true });
+      updated++;
+    }
+    return { status: 200, body: { ok: true, leads: byLead.size, updated, missing } };
+  }
+
+  // Quais destes leads o robô ainda espera uma pessoa (R-125): a fila da porta
+  // pergunta antes de chamar o agente, e o lead que espera volta na hora dada.
+  async function holds({ leadIds = [] } = {}) {
+    const ids = [...new Set((Array.isArray(leadIds) ? leadIds : []).map(String).filter(Boolean))];
+    if (ids.length > 200) return refuse(400, "leadIds: até 200 por chamada");
+    const users = new Set((await repo.list("users")).map((u) => u.id));
+    const out = {};
+    // Lead que uma pessoa já respondeu depois da última mensagem dele (aqui ou
+    // pelo CRM novo): não há o que responder, a fila fecha o job sem o agente.
+    const answered = {};
+    for (const id of ids) {
+      const lead = await repo.get("leads", id);
+      if (!lead) continue;
+      const cfg = sdrBotConfig(lead.saas ? await repo.get("products", lead.saas) : null);
+      if (!cfg?.teamHours) continue;
+      const thread = await findThreadByPhone(repo, lead.waPhone || lead.phone || "");
+      const msgs = thread ? await listMessages(repo, thread.id) : [];
+      const lastIn = [...msgs].reverse().find((m) => m.direction === "in");
+      const person = personOutMs(lead, msgs, users);
+      if (lastIn && person > (Date.parse(lastIn.at || "") || 0)) {
+        answered[id] = new Date(person).toISOString();
+        continue;
+      }
+      const held = teamHold({ cfg, lead, msgs, humanIds: users, nowMs: now().getTime() });
+      if (held) out[id] = held;
+    }
+    return { status: 200, body: { ok: true, holds: out, answered } };
+  }
+
+  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch, team, holds };
 }

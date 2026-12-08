@@ -36,6 +36,7 @@ import { AFFILIATE_RX, DAY_WORD_RX, HAS_HOUR_RX, INTEREST_RX, NO_INTEREST_RX, LE
 import { SDR_TEMPLATES } from "./sdr-templates.leverads.js";
 import { resolveWabaId } from "../whatsapp/wa-health.js";
 import { stateOf, humanMuteHolds, GREETING_GAP_MS, DAILY_CAP, botTalkLast24h, handoffHolds, isReturningByForm, callbackPending } from "./sdr-state.js";
+import { teamHold } from "./sdr-team.js";
 import { PRICE_RX, PRICE_BASE, leaksPrice, REDIRECT_RX, DRY_REFUSAL_RX, FAKE_OFFER_RX, PROMISE_RX, CALLBACK_PROMISE_RX, SCHEDULE_ASK_Q_RX, DEVICE_ASK_RX, stripDuration, stripDeviceAsk, sameSentence, alreadySaid, isFreshOffer, realOfferOf, discoveryQuestionFor, GREETING_Q_RX, isRealQuestion, nextQuestionFor, DAY_PROPOSAL_RX, makeDraft, validateDraft } from "./sdr-guards.js";
 import { reofferText, offerLine, NO_SLOT_TEXT } from "./sdr-offer.js";
 import { videoFor, videoKindForScript } from "./sdr-video.js";
@@ -563,7 +564,8 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     }
     // "superseded" não carimba: a decisão desta mensagem é do disparo mais
     // novo, e é ELE quem carimba (se morrer no caminho, a varredura o retoma).
-    if (message?.id && action !== "superseded") {
+    // "team-hold" também não: a varredura volta nela quando a vez da SDR acaba.
+    if (message?.id && action !== "superseded" && action !== "team-hold") {
       try {
         const thread = await findThreadByPhone(repo, message.from || "");
         // `retried`: esta mensagem já teve uma decisão que morreu em erro e a
@@ -738,6 +740,11 @@ export function makeSdrBrain({ repo, whatsapp: wa, anthropic, aiFor = () => anth
     // expediente na aba Robô, R-080/R-085). Handoff pendente (sem humano
     // depois dele): o robô segue calado esperando gente assumir.
     if (humanMuteHolds(cfg, lastHumanOut, nowMs)) return "human-active";
+    // HORÁRIO DAS SDRs (R-125): quando o robô daqui responde (o agente fora do
+    // ar, a guarda devolveu as conversas), ele também espera a vez da pessoa:
+    // 10 min no lead novo, 30 min na conversa da dona. Sem carimbo: a
+    // varredura (resumeStalled) chama de novo e ele entra quando a espera acaba.
+    if (teamHold({ cfg, lead, msgs, humanIds, nowMs })) return "team-hold";
     // JANELA DA CALL (raio-x 30/09): de 30 min antes a 60 min depois do
     // horário marcado o lead está entrando (ou esperando) na sala. Aqui o robô
     // não sobe escada de preço, não estoura teto e não entrega por repetição:
