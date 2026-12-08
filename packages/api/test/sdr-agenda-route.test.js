@@ -66,3 +66,39 @@ test("agenda do robô recusa pedido sem produto ou com dia mal escrito", async (
   assert.equal((await app.inject({ method: "GET", url: "/api/sdr/agenda" })).statusCode, 400);
   assert.equal((await app.inject({ method: "GET", url: "/api/sdr/agenda?saas=leverads&from=sexta" })).statusCode, 400);
 });
+
+// Bloqueios e compromissos da Agenda do CRM novo (R-131): a ponte do OpenBot
+// manda as ocorrências e a agenda do robô passa a respeitar.
+test("bloqueio do CRM novo tira o horário da oferta, e o dia bloqueado inteiro passa pro time de cima #R-131", async (t) => {
+  const repo = await world();
+  const app = Fastify();
+  registerRoutes(app, repo, {});
+  t.after(() => app.close());
+  const from = businessDay(9);
+  const agenda = async () => (await app.inject({ method: "GET", url: `/api/sdr/agenda?saas=leverads&lead=ana&from=${from}&days=1` })).json().slots;
+  const send = (blocks) => app.inject({ method: "POST", url: "/api/sdr/agent/blocks", payload: { blocks } });
+
+  const before = await agenda();
+  assert.equal(before.find((s) => s.at === `${from}T10:00`)?.closer, "vit", "lead sem nota: o dia é do Vitor");
+
+  // O Vitor bloqueou das 10h às 11h lá: a conversa das 10h e as que encostam nela saem.
+  assert.equal((await send([{ user: "vit", date: from, allDay: false, fromHour: 10, toHour: 11 }])).statusCode, 200);
+  const blocked = (await agenda()).map((s) => s.at);
+  for (const hour of ["09:30", "10:00", "10:30"]) assert.ok(!blocked.includes(`${from}T${hour}`), `${hour} saiu da oferta`);
+  assert.ok(blocked.includes(`${from}T11:00`), "o horário logo depois do bloqueio continua");
+
+  // Dia inteiro bloqueado: o dia deixa de ser dele e os de cima entram.
+  assert.equal((await send([{ user: "vit", date: from, allDay: true }])).statusCode, 200);
+  const day = await agenda();
+  assert.ok(day.length > 0 && day.every((s) => s.closer === "leo"), "o dia bloqueado do Vitor vai pro Leonardo");
+
+  // Lista torta é recusada inteira e a anterior continua valendo.
+  assert.equal((await send([{ user: "vit", date: "09/12/2026", allDay: true }])).statusCode, 400);
+  assert.equal((await send([{ user: "vit", date: from, fromHour: 11, toHour: 10 }])).statusCode, 400);
+  assert.ok((await agenda()).every((s) => s.closer === "leo"), "a lista anterior não foi trocada");
+
+  // A lista que chega é o estado: bloqueio apagado lá devolve o horário aqui.
+  assert.equal((await send([])).statusCode, 200);
+  assert.deepEqual(await agenda(), before);
+  assert.equal((await repo.list("agenda_blocks")).length, 0, "nada entra no agenda_blocks, que o Espelho copia de volta");
+});

@@ -273,18 +273,37 @@ export const OFFER_HOURS = { fromHour: 8, toHour: 21, lunchFrom: 12, lunchTo: 13
 // não sobre a hora.
 const dayOfSlot = (at) => String(at || "").slice(0, 10);
 
+// ── Bloqueios e compromissos criados no CRM NOVO ────────────────────────────
+// A equipe cria bloqueio e compromisso na Agenda do CRM novo, e o que nasce lá
+// não vem pro `agenda_blocks` daqui (ADR 0017 de lá: a repetição do Google não
+// cabe neste cadastro). Sem isso o robô marcou call em horário bloqueado
+// (Leo, 08/12/2026: Jonan bloqueou 09/12 das 13h às 16h e ganhou call às 15h).
+// A ponte do OpenBot manda as OCORRÊNCIAS já abertas dia a dia
+// (POST /api/sdr/agent/blocks) e elas ficam num documento só, fora do
+// `agenda_blocks`: o Espelho copia o `agenda_blocks` de volta pro CRM novo, e
+// lá cada bloqueio apareceria duas vezes. Cada item tem a forma de um bloqueio
+// pontual daqui ({ user, recur: "once", date, allDay, fromHour, toHour }), e
+// a mesma régua (blockHits) vale pra eles.
+export const EXTERNAL_BLOCKS_ID = "agenda_blocks_crm_novo";
+export async function externalBlocks(repo) {
+  const rec = await repo.get("app_config", EXTERNAL_BLOCKS_ID).catch(() => null);
+  return Array.isArray(rec?.blocks) ? rec.blocks : [];
+}
+
 // ── A régua completa: horários pro LEAD ─────────────────────────────────────
 // Nota do lead (matriz S-E) → pool elegível → próximos horários. Devolve
 // { slots, pool: "upper"|"junior"|"junior+upper"|"all", grade }.
 export async function slotsForLead(repo, { lead, saas, grade: gradeIn, now = wallNow(), startDate, days = 5, minNoticeMin = 120, limit = 6, fromHour, toHour, lunchFrom, lunchTo, windowOf, sdr = false, holds = [], anyPool = false } = {}) {
   const sid = saas || lead?.saas || "";
-  const [users, leads, blocks, consultations, products] = await Promise.all([
+  const [users, leads, ownBlocks, consultations, products, fromNewCrm] = await Promise.all([
     repo.list("users"),
     repo.list("leads"),
     repo.list("agenda_blocks"),
     repo.list("consultations").catch(() => []),
     repo.list("products"),
+    externalBlocks(repo),
   ]);
+  const blocks = [...ownBlocks, ...fromNewCrm];
   const productById = new Map(products.map((p) => [p.id, p]));
   const pools = sdr && sid === "leverads" ? sdrCloserPools(users, sid) : closerPools(users, sid);
   const gradeRules = gradeRulesOf(productById.get(sid) || { id: sid });

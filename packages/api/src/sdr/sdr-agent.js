@@ -15,7 +15,7 @@
 import { findThreadByPhone, listMessages, recordMessage } from "../whatsapp/wa-store.js";
 import { onOutboundMessage } from "../crm/lead-flow.js";
 import { raiseAlert } from "../whatsapp/wa-call-flow.js";
-import { slotsForLead, activeHolds, holdSlots, releaseHolds, wallNow, OFFER_HOURS, HOLD_MIN } from "../crm/agenda-slots.js";
+import { slotsForLead, activeHolds, holdSlots, releaseHolds, wallNow, OFFER_HOURS, HOLD_MIN, EXTERNAL_BLOCKS_ID } from "../crm/agenda-slots.js";
 import { upsertNotification } from "../tasks/tasks-core.js";
 import { kindOf, firstStage, isWonLead } from "../crm/stages.js";
 import { sdrBotConfig, agentOwns, touchOn, SDR_AUTHOR } from "./sdr-flow.js";
@@ -460,5 +460,26 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
     return { status: 200, body: { ok: true, holds: out, answered } };
   }
 
-  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch, team, holds };
+  // Os bloqueios e compromissos da Agenda do CRM NOVO (R-131), trazidos pela
+  // ponte do OpenBot: uma ocorrência por dia e por pessoa, já aberta a
+  // repetição. A lista que chega É o estado: troca a anterior inteira (o que
+  // foi apagado lá some daqui). Item torto recusa o lote todo, pra uma lista
+  // pela metade não liberar horário bloqueado.
+  async function blocks({ blocks: list } = {}) {
+    if (!Array.isArray(list)) return refuse(400, "blocks: lista de { user, date, allDay, fromHour, toHour }");
+    if (list.length > 5000) return refuse(400, "blocks: até 5000 por chamada");
+    const out = [];
+    for (const b of list) {
+      const user = String(b?.user || ""), date = String(b?.date || "");
+      const allDay = b?.allDay === true, fromHour = allDay ? 0 : Number(b?.fromHour), toHour = allDay ? 24 : Number(b?.toHour);
+      if (!user || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !(fromHour >= 0 && toHour <= 24 && fromHour < toHour)) return refuse(400, "blocks: item inválido");
+      out.push({ user, recur: "once", date, allDay, fromHour, toHour });
+    }
+    const rec = { blocks: out, at: now().toISOString() };
+    if (await repo.get("app_config", EXTERNAL_BLOCKS_ID).catch(() => null)) await repo.update("app_config", EXTERNAL_BLOCKS_ID, rec);
+    else await repo.create("app_config", { id: EXTERNAL_BLOCKS_ID, ...rec });
+    return { status: 200, body: { ok: true, blocks: out.length } };
+  }
+
+  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch, team, holds, blocks };
 }

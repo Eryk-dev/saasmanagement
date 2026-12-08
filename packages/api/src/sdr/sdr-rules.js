@@ -528,6 +528,11 @@ export const RULES = [
     statement: "Com teamHours ligado, a call que o robô marca enquanto uma pessoa é a dona do lead (os 7 dias úteis dela) entra no nome DELA (owner), não no do Robô SDR. Fora dessa janela vale a regra de 07/12: quem agenda vira o SDR do card.",
     layers: ["effects"] }),
 
+  R({ id: "R-131", cat: "agenda", title: "Bloqueio e compromisso da Agenda do CRM novo tiram o horário da oferta",
+    origin: { date: "2026-12-08", by: "Leo", ref: "\"ele ta marcando call em horario de agenda bloqueado\" (WhatsApp, 08/12 13:02)" },
+    statement: "Bloqueio e compromisso que a equipe cria na Agenda do CRM novo ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.",
+    layers: ["agenda"] }),
+
   // ── Portão de mudança ────────────────────────────────────────────────────
   R({ id: "R-120", cat: "portao", title: "Mudança no robô passa pelo portão",
     origin: { date: "2026-08-22", by: "Leo", ref: "#736 (bateria de replay); test:sdr e rulebook em 15/10/2026" },
