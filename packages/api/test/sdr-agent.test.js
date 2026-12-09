@@ -279,3 +279,32 @@ test("rotas: só a chave mestre ou admin; o status e o corpo da ação voltam co
     assert.notEqual(r.statusCode, 404, path);
   }
 });
+
+// "Parar robô" do CRM novo (R-132): a ponte do OpenBot manda a lista de leads
+// parados lá e o robô daqui para como no "parar robô" do cockpit.
+test("robô parado na conversa do CRM novo para aqui também, e religar lá só devolve o que a ponte parou #R-132", async (t) => {
+  const { repo, agent, sent } = await world();
+  await repo.update("leads", "bia", { sdrOff: true }); // parado aqui, à mão
+  const app = Fastify();
+  registerSdrAgentRoutes(app, agent);
+  t.after(() => app.close());
+  const send = (stops) => app.inject({ method: "POST", url: "/api/sdr/agent/stops", payload: { stops } });
+  const both = [{ leadId: "ana", at: ago(1), by: "sdr" }, { leadId: "bia", at: ago(1), by: "sdr" }];
+
+  const first = await send(both);
+  assert.deepEqual([first.statusCode, first.json().stopped, first.json().resumed], [200, 1, 0]);
+  assert.equal((await agent.send("ana", { parts: ["oi"] })).body.error, "paused");
+  assert.equal(sent.length, 0, "nada sai pro lead parado lá");
+  assert.equal((await send(both)).json().stopped, 0, "a mesma lista de novo não muda nada");
+
+  // Lista torta é recusada inteira: ninguém é religado por engano.
+  assert.equal((await send("ana")).statusCode, 400);
+  assert.equal((await send([{ at: ago(1) }])).statusCode, 400);
+  assert.equal((await repo.get("leads", "ana")).sdrOff, true);
+
+  // Religaram as duas lá: a Ana volta; a Bia, parada aqui, continua parada.
+  assert.equal((await send([])).json().resumed, 1);
+  assert.equal((await repo.get("leads", "ana")).sdrOff, false);
+  assert.equal((await repo.get("leads", "bia")).sdrOff, true);
+  assert.equal((await agent.send("ana", { parts: ["Oiii Ana"] })).status, 200);
+});

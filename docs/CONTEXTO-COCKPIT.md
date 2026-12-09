@@ -329,6 +329,16 @@ cérebro daqui):
   `agenda_blocks` (o Espelho o copia de volta pro CRM novo e o bloqueio
   apareceria duas vezes lá). `slotsForLead` (`crm/agenda-slots.js`) soma os
   dois: vale pro agente, pro robô daqui e pra grade de horários livres.
+  Desde 09/12 a lista traz também a reunião que o cliente marca pelo link de
+  agendamento da pessoa e a reunião marcada no CRM novo (integração, reunião de
+  cliente, call): o robô marcou o Jonathan às 10h em cima de reunião de cliente.
+- **"Parar robô" do CRM novo (09/12/2026, R-132).** O botão da conversa no CRM
+  novo só parava os robôs de lá, e o robô daqui seguia mandando. A ponte manda
+  a lista de leads parados em `POST /api/sdr/agent/stops` (`{ stops: [{ leadId,
+  at, by }] }`; a lista troca a anterior inteira): quem entrou ganha
+  `sdrOff: true` e `sdrOffVia: { from: "crm-novo", at, by }`; quem saiu, e foi
+  parado por esta rota, volta (`sdrOff: false`). Robô parado aqui, à mão ou
+  pelo cérebro, a ponte não religa.
 - **Espera (`teamHold`).** No horário delas: lead novo espera 10 min por uma
   pessoa (o 1º toque espera 3); lead com dona espera 30 min pela resposta dela
   a cada mensagem e, passado isso, o robô responde e segue até ela voltar a

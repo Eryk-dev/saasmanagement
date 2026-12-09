@@ -3,7 +3,7 @@
 GERADO de `packages/api/src/sdr/sdr-rules.js` (`node src/sdr/sdr-rules.js --write`). Não edite à mão: o
 teste `sdr-rulebook.test.js` recusa o arquivo quando ele difere do registro.
 
-96 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
+97 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
 origem (data, quem pediu, PR ou print), o enunciado, os estados da conversa e o roteiro em que vale, a camada
 que a executa e as exceções. Toda regra ativa tem pelo menos um teste ou cena com a tag `#R-nnn`.
 
@@ -325,7 +325,7 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 ### R-131 · Bloqueio e compromisso da Agenda do CRM novo tiram o horário da oferta
 
 - Origem: 2026-12-08, Leo ("ele ta marcando call em horario de agenda bloqueado" (WhatsApp, 08/12 13:02))
-- Regra: Bloqueio e compromisso que a equipe cria na Agenda do CRM novo ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.
+- Regra: Bloqueio e compromisso que a equipe cria na Agenda do CRM novo, reunião que o cliente marca pelo link de agendamento da pessoa e reunião marcada no CRM novo (integração, reunião de cliente, call) ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.
 - Vale em: estados todos; roteiro todos; executada por agenda
 
 ## Preço
@@ -439,6 +439,12 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Origem: 2026-11-13, Leo (disparo do webinário de 11/11 (workshop_11_10_26): o robô respondia "Sim, gostaria de participar" com o pitch e dois horários de call; o time mandava o link do grupo na mão)
 - Regra: Broadcast de WhatsApp pode carregar um retorno automático (campaign.reply: texto, validade). Lead que recebeu esse disparo e responde a ELE (a última fala nossa é o próprio disparo) dizendo que quer (sim, quero, pode mandar, ok, 👍) recebe o texto do retorno uma vez, pelo robô, com as variáveis do lead; a partir daí QUALQUER mensagem dele para o robô nessa conversa (lead.sdrOff, o botão "parar robô") e avisa o Inbox. Quem responde sem confirmar ("Oi", "do que se trata?") ou dizendo não fica com o robô calado e vira alerta no Inbox pra gente responder. A mensagem pronta do formulário não é resposta ao disparo. Vale até reply.until (ou 14 dias depois do envio); robô ou gente que já falou depois do disparo devolve a conversa ao fluxo normal. Vale também pra lead fora da região do cérebro (Nutrição, desqualificado).
 - Vale em: estados todos; roteiro todos; executada por intent, effects, alerta
+
+### R-132 · "Parar robô" na conversa do CRM novo para o robô de verdade
+
+- Origem: 2026-12-09, Manuela ("a gente para o robô, e o robô não para de mandar msgs" (grupo Ajustes SDR Robô, 09/12 16:29))
+- Regra: O botão "parar robô" da conversa no CRM novo vale como o daqui (lead.sdrOff): o lead parado lá não recebe mais nada do robô, do agente nem das réguas (retomada, lembrete, confirmação, resgate, sexta). A ponte do OpenBot traz a lista de leads parados (POST /api/sdr/agent/stops, a lista troca a anterior inteira): quem entrou para, e quem saiu porque religaram lá volta. Só volta o que a ponte parou (lead.sdrOffVia); robô parado aqui, à mão ou pelo cérebro, continua parado.
+- Vale em: estados todos; roteiro todos; executada por effects
 
 ## Quando o robô fala
 
