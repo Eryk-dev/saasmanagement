@@ -662,7 +662,11 @@ export function registerCrudRoutes(app, repo, { discordClient, googleUser, metaC
       const oldAt = String(cur?.callAt || "");
       const nextAt = String(req.body.callAt || "");
       if (cur && oldAt && oldAt !== nextAt) {
-        const oldT = new Date(oldAt).getTime();
+        // callAt é hora de Brasília sem fuso: `new Date` leria no fuso do servidor
+        // (UTC no contêiner) e a call das 9h "já tinha passado" às 6h. Remarcar
+        // 3 h antes arquivava como feita uma call que não aconteceu e a Agenda
+        // seguia mostrando o horário antigo (Jurandir, 09/12/2026).
+        const oldT = Date.parse(brtToIso(oldAt));
         const hist = Array.isArray(cur.callHistory) ? cur.callHistory : [];
         if (Number.isFinite(oldT) && oldT < Date.now() && !hist.some((h) => String(h?.at || "") === oldAt)) {
           // A sala da call arquivada vai junto (2ª reunião, 28/10/2026): a

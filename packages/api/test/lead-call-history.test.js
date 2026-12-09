@@ -67,3 +67,25 @@ test("2ª reunião: a call passada arquiva a sala junto e o espelho de reuniões
   assert.equal(calls[1].current, true);
   await app.close();
 });
+
+// O callAt é hora de Brasília sem fuso e o servidor roda em UTC: remarcar uma
+// call de daqui a 1 h não pode arquivá-la como feita (Jurandir, 09/12/2026:
+// remarcada às 8h25 das 9h para as 16h, a Agenda seguiu ocupando as 9h).
+test("call de daqui a 1 h (hora de Brasília) remarcada com o servidor em UTC não arquiva", async () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "UTC";
+  try {
+    const brt = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16);
+    const soon = brt(Date.now() + 3600000);
+    const later = brt(Date.now() + 8 * 3600000);
+    const { app, repo } = await buildApp();
+    await repo.create("leads", { id: "l4", saas: "leverads", stage: "Follow-up", closer: "leonardo", callAt: soon });
+    await app.inject({ method: "PATCH", url: "/api/leads/l4", payload: { callAt: later } });
+    const l = await repo.get("leads", "l4");
+    assert.equal(l.callAt, later);
+    assert.equal(l.callHistory, undefined);
+    await app.close();
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+});
