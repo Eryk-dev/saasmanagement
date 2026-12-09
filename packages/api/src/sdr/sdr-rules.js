@@ -530,8 +530,13 @@ export const RULES = [
 
   R({ id: "R-131", cat: "agenda", title: "Bloqueio e compromisso da Agenda do CRM novo tiram o horário da oferta",
     origin: { date: "2026-12-08", by: "Leo", ref: "\"ele ta marcando call em horario de agenda bloqueado\" (WhatsApp, 08/12 13:02)" },
-    statement: "Bloqueio e compromisso que a equipe cria na Agenda do CRM novo ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.",
+    statement: "Bloqueio e compromisso que a equipe cria na Agenda do CRM novo, reunião que o cliente marca pelo link de agendamento da pessoa e reunião marcada no CRM novo (integração, reunião de cliente, call) ocupam a agenda da pessoa aqui, como os bloqueios daqui: o horário sai da oferta do robô, do agente e da grade de horários livres, e marcar nele é recusado. Se outra pessoa do mesmo time está livre, o horário continua na oferta com ela. A ponte do OpenBot traz as ocorrências já abertas dia a dia (POST /api/sdr/agent/blocks, a lista troca a anterior inteira); ficam fora do agenda_blocks, que o Espelho copia de volta pro CRM novo.",
     layers: ["agenda"] }),
+
+  R({ id: "R-132", cat: "handoff", title: "\"Parar robô\" na conversa do CRM novo para o robô de verdade",
+    origin: { date: "2026-12-09", by: "Manuela", ref: "\"a gente para o robô, e o robô não para de mandar msgs\" (grupo Ajustes SDR Robô, 09/12 16:29)" },
+    statement: "O botão \"parar robô\" da conversa no CRM novo vale como o daqui (lead.sdrOff): o lead parado lá não recebe mais nada do robô, do agente nem das réguas (retomada, lembrete, confirmação, resgate, sexta). A ponte do OpenBot traz a lista de leads parados (POST /api/sdr/agent/stops, a lista troca a anterior inteira): quem entrou para, e quem saiu porque religaram lá volta. Só volta o que a ponte parou (lead.sdrOffVia); robô parado aqui, à mão ou pelo cérebro, continua parado.",
+    layers: ["effects"] }),
 
   // ── Portão de mudança ────────────────────────────────────────────────────
   R({ id: "R-120", cat: "portao", title: "Mudança no robô passa pelo portão",

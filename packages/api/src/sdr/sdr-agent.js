@@ -481,5 +481,29 @@ export function makeSdrAgent({ repo, whatsapp: wa, autoCallMeet = null, cancelCa
     return { status: 200, body: { ok: true, blocks: out.length } };
   }
 
-  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch, team, holds, blocks };
+  // "Parar robô" do CRM NOVO (R-132), trazido pela ponte do OpenBot: os leads
+  // com o robô parado na conversa de lá. Vira o "parar robô" daqui
+  // (lead.sdrOff), que toda frente do robô já respeita. A lista que chega É o
+  // estado: quem entrou para; quem saiu (religaram lá) volta. Só volta o que
+  // ESTA rota parou (sdrOffVia): robô parado aqui, à mão ou pelo cérebro, a
+  // ponte não religa.
+  async function stops({ stops: list } = {}) {
+    if (!Array.isArray(list)) return refuse(400, "stops: lista de { leadId, at, by }");
+    if (list.length > 5000) return refuse(400, "stops: até 5000 por chamada");
+    const wanted = new Map();
+    for (const s of list) {
+      const id = String(s?.leadId || "");
+      if (!id) return refuse(400, "stops: item inválido");
+      wanted.set(id, { from: "crm-novo", at: String(s?.at || ""), by: String(s?.by || "") });
+    }
+    let stopped = 0, resumed = 0;
+    for (const lead of await repo.list("leads")) {
+      const want = wanted.get(lead.id);
+      if (want && !lead.sdrOff) { await repo.update("leads", lead.id, { sdrOff: true, sdrOffVia: want }); stopped++; }
+      else if (!want && lead.sdrOff && lead.sdrOffVia?.from === "crm-novo") { await repo.update("leads", lead.id, { sdrOff: false, sdrOffVia: null }); resumed++; }
+    }
+    return { status: 200, body: { ok: true, stops: wanted.size, stopped, resumed } };
+  }
+
+  return { send, hold, book, cancel, confirm, handoff, optOut, callback, touch, team, holds, blocks, stops };
 }
