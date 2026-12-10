@@ -590,12 +590,19 @@ export function bookedLeadsIn(product, leads, actsOf, inWin) {
 
 // ── A TESTEMUNHA da call: o resumo por IA da transcrição ────────────────────
 // Regra do Leo (03/08): "call realizada é apenas quando o cliente APARECE".
-// Quando o cliente fura, a responsável entra sozinha na sala, a transcrição
-// pega só ela e a IA classifica a temperatura como "frio" — então o resumo é
-// a prova do que aconteceu de verdade, imune a card parado, no-show não
-// marcado ou callAt remarcado/limpo: FRIO = não compareceu; QUENTE/MORNO =
-// compareceu. O resumo de INTEGRAÇÃO fica fora (outra conversa, outra régua).
-// Devolve o resumo de call mais RECENTE do lead ({ temperatura, at }) ou null.
+// O resumo é a prova do que aconteceu de verdade, imune a card parado, no-show
+// não marcado ou callAt remarcado/limpo. O resumo de INTEGRAÇÃO fica fora
+// (outra conversa, outra régua).
+// Até 10/12 a prova era só a temperatura: quando o cliente fura, a responsável
+// entra sozinha na sala e a IA classifica "frio", então FRIO = não compareceu.
+// Só que frio também é o cliente que VEIO e não se interessou (Leo, 10/12:
+// "às vezes o cliente não tem interesse e compareceu"). Agora o resumo diz as
+// duas coisas em separado: `compareceu` (o lead participou da conversa?) e a
+// temperatura (o quanto saiu perto de fechar). Com `compareceu` vale ele; o
+// resumo de antes da marca segue na régua antiga (frio = não compareceu) até
+// o retroativo (scripts/2026-12-10-resumo-compareceu.mjs) classificar.
+// Devolve o resumo de call mais RECENTE do lead ({ temperatura, compareceu, at })
+// ou null. `compareceu` é true, false ou null (resumo sem a marca).
 export function callWitness(acts) {
   let best = null;
   for (const a of acts || []) {
@@ -603,7 +610,19 @@ export function callWitness(acts) {
     if (m?.event !== "call_summary" || !m.summary || m.kind === "integracao") continue;
     if (!best || String(a.at || "") > String(best.at || "")) best = a;
   }
-  return best ? { temperatura: String(best.meta.summary.temperatura || ""), at: best.at || "" } : null;
+  if (!best) return null;
+  const s = best.meta.summary;
+  return { temperatura: String(s.temperatura || ""), compareceu: typeof s.compareceu === "boolean" ? s.compareceu : null, at: best.at || "" };
+}
+
+// O que a testemunha diz da call: "shown", "noShow" ou null (não diz nada).
+export function witnessVerdict(w) {
+  if (!w) return null;
+  if (w.compareceu === true) return "shown";
+  if (w.compareceu === false) return "noShow";
+  if (w.temperatura === "quente" || w.temperatura === "morno") return "shown";
+  if (w.temperatura === "frio") return "noShow"; // resumo sem a marca: a régua antiga
+  return null;
 }
 
 // Safra de calls de uma janela: lead com callAt NA janela OU com resumo de
@@ -652,29 +671,34 @@ export function callResultOf(product, l, actsOf, today = null, inWin = null) {
   if (isWonLead(product, l)) return "shown"; // teste grátis: a call aconteceu, a venda ainda não
   const lost = isLoss(product, l.stage);
   const w = callWitness(actsOf(l.id));
-  const temp = w && (!inWin || inWin(w.at)) ? w.temperatura : "";
-  if (temp === "frio") return "noShow";
-  if (temp === "quente" || temp === "morno") return "shown";
+  const verdict = w && (!inWin || inWin(w.at)) ? witnessVerdict(w) : null;
+  if (verdict) return verdict;
   const advanced = FORWARD_KINDS.has(kindOf(product, l.stage))
     || (actsOf(l.id) || []).some((a) => a.type === "stage" && FORWARD_KINDS.has(kindOf(product, a.meta?.to)));
   if (advanced || (lost && l.lostReason !== "nao_compareceu")) return "shown";
   if ((lost && l.lostReason === "nao_compareceu") || isNoShowStage(l.stage)) return "noShow";
-  // Não avançou e não é furo marcado: futuro = ainda vai acontecer; senão,
-  // call vencida que não virou nada = não compareceu.
-  if (today && dayKey(l.callAt) > today) return "pending";
+  // Não avançou e não é furo marcado: de hoje ou do futuro = ainda vai
+  // acontecer (Leo, 10/12: a call do dia não é falta antes de o dia acabar;
+  // com `>` as 34 calls de uma manhã já entravam como furo e o comparecimento
+  // do dia caía de 75% para 54%); senão, call vencida que não virou nada =
+  // não compareceu.
+  if (today && dayKey(l.callAt) >= today) return "pending";
   return "noShow";
 }
 
+// `won` = a call FECHOU (pago ou não: é o desfecho dela); `sold` = a call virou
+// VENDA pela régua oficial (isSoldLead: com a regra do pagamento, só depois do
+// 1º pagamento). `sold` é o numerador da conversão da call por SAFRA (10/12).
 export function callOutcome(product, list, actsOf, today = null, inWin = null) {
-  let shown = 0, noShow = 0, pending = 0, won = 0;
+  let shown = 0, noShow = 0, pending = 0, won = 0, sold = 0;
   for (const l of list) {
     const r = callResultOf(product, l, actsOf, today, inWin);
-    if (r === "won") { won++; shown++; }
+    if (r === "won") { won++; shown++; if (isSoldLead(product, l)) sold++; }
     else if (r === "shown") shown++;
     else if (r === "pending") pending++;
     else noShow++;
   }
-  return { shown, noShow, pending, won };
+  return { shown, noShow, pending, won, sold };
 }
 
 // ── Crédito de indicação: o que o COLETOR ganha ─────────────────────────────

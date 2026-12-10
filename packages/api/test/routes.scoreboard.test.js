@@ -18,7 +18,7 @@ const FUNNEL = [
   { stage: "Perdido", kind: "perdido", conv: 0 },
 ];
 
-async function buildApp() {
+async function buildApp({ now: at = "2026-07-28T12:00:00.000Z" } = {}) {
   const repo = makeMemRepo();
   await repo.create("products", { id: "leverads", name: "LeverAds", funnel: FUNNEL });
   await repo.create("users", { id: "u_sdr", name: "Sara SDR", roles: ["sdr"] });
@@ -27,7 +27,7 @@ async function buildApp() {
   const app = Fastify();
   // "hoje" fixo (28/07) pra o comparecimento separar call vencida de futura de
   // forma determinística — os fixtures marcam call em 07-10, sempre no passado.
-  registerRoutes(app, repo, { scoreboard: { now: () => new Date("2026-07-28T12:00:00.000Z") } });
+  registerRoutes(app, repo, { scoreboard: { now: () => new Date(at) } });
   return { app, repo };
 }
 
@@ -833,6 +833,43 @@ test("regra do pagamento (produto com paymentRuleSince): o ganho de depois do co
   const semRegra = (await app.inject({ url: "/api/scoreboard/leverads?since=2026-12-01&until=2026-12-31&fresh=1" })).json();
   assert.equal(semRegra.closer.find((x) => x.user === "u_clo").won, 4);
   assert.equal(semRegra.closer.find((x) => x.user === "u_clo").revenue, 10000);
+  await app.close();
+});
+
+test("conversão da call por SAFRA: das calls realizadas na janela, quantas já viraram venda; venda de call antiga não entra e a taxa não passa de 100%", async () => {
+  // Leo, 10/12/2026: 3 vendas pagas em dezembro (calls de agosto e novembro) sobre 1 call feita em dezembro davam 300%.
+  const { app, repo } = await buildApp({ now: "2026-12-10T13:00:00.000Z" });
+  await repo.update("products", "leverads", { paymentRuleSince: "2026-12-02T19:52:40.000Z" });
+  const lead = (id, callAt, extra = {}) => repo.create("leads", { id, saas: "leverads", owner: "u_sdr", closer: "u_clo", stage: "Call agendada", amount: 1000, createdAt: "2026-08-10T12:00:00.000Z", callAt, ...extra });
+  const ganho = (wonAt, firstPaidAt) => ({ stage: "Ganho", stageSince: wonAt, wonAt, ...(firstPaidAt ? { firstPaidAt } : {}) });
+  await lead("deAgosto", "2026-08-17T18:00:00.000Z", ganho("2026-12-08T15:00:00.000Z", "2026-12-09T13:00:00.000Z"));   // call de agosto, paga em dezembro
+  await lead("deNovembro", "2026-11-18T16:00:00.000Z", ganho("2026-12-04T15:00:00.000Z", "2026-12-04T19:00:00.000Z")); // call de novembro, paga em dezembro
+  await lead("fechouSemPagar", "2026-12-09T13:00:00.000Z", ganho("2026-12-09T15:00:00.000Z"));                          // call de dezembro: fechou, não pagou
+  await lead("emFollowup", "2026-12-05T13:00:00.000Z", { stage: "Follow-up" });                                         // call de dezembro: aconteceu, não fechou
+  await lead("pagou", "2026-12-06T13:00:00.000Z", ganho("2026-12-06T15:00:00.000Z", "2026-12-07T13:00:00.000Z"));      // call de dezembro que virou venda
+  await lead("deHoje", "2026-12-10T19:00:00.000Z");                                                                     // call de hoje à tarde: ainda vai acontecer
+
+  const dez = (await app.inject({ url: "/api/scoreboard/leverads?since=2026-12-01&until=2026-12-31" })).json();
+  const c = dez.closer.find((x) => x.user === "u_clo");
+  assert.equal(c.won, 3, "as três vendas pagas em dezembro seguem nos ganhos do mês");
+  assert.equal(c.calls, 4);
+  assert.equal(c.pending, 1, "a call de hoje não é falta");
+  assert.equal(c.noShow, 0);
+  assert.equal(c.callsShown, 3);
+  assert.equal(c.wonFromCalls, 1, "das calls de dezembro, só uma virou venda paga");
+  assert.equal(c.conversaoCall, 33.33, "1 de 3 calls realizadas (antes: 3 vendas ÷ 3 calls = 100%, com vendas de outras calls)");
+  assert.equal(c.winRateCall, 25);
+  assert.equal(dez.team.closeRate, 33.33);
+  assert.equal(dez.team.wonFromCalls, 1);
+  assert.equal(dez.team.pending, 1);
+  assert.equal(dez.team.showRate, 100, "comparecimento só sobre as que já deviam ter acontecido");
+
+  // a venda de follow-up entra na taxa do mês em que a call aconteceu
+  const nov = (await app.inject({ url: "/api/scoreboard/leverads?since=2026-11-01&until=2026-11-30" })).json();
+  const n = nov.closer.find((x) => x.user === "u_clo");
+  assert.equal(n.won, 0, "a venda é de dezembro (dia do pagamento)");
+  assert.equal(n.callsShown, 1);
+  assert.equal(n.conversaoCall, 100, "a call de novembro virou venda");
   await app.close();
 });
 

@@ -9,7 +9,7 @@ import { makeMemRepo } from "./helpers/mem-repo.js";
 const { registerRoutes } = await import("../src/routes.js");
 const { makeGoogle } = await import("../src/google/google.js");
 const { makeAnthropic } = await import("../src/integrations/anthropic.js");
-const { makeCallSummarizer, formatSummaryText } = await import("../src/calls/call-summaries.js");
+const { makeCallSummarizer, formatSummaryText, markAttendance, NO_SHOW_MARK } = await import("../src/calls/call-summaries.js");
 // system pode vir como string ou como blocos (cache de prompt, 17/09)
 const sysOf = (b) => (typeof b?.system === "string" ? b.system : (Array.isArray(b?.system) ? b.system.map((x) => x?.text || "").join("\n") : ""));
 
@@ -504,4 +504,57 @@ test("resumo pelo Drive: guarda o vídeo como gravação e o Doc como transcriç
   const act = (await repo.list("activities")).find((x) => x.meta?.event === "call_summary");
   assert.equal(act.meta.recordingUrl, VIDEO);
   assert.equal(act.meta.transcriptUrl, DOC);
+});
+
+// ── Presença separada da temperatura (Leo, 10/12/2026) ──────────────────────
+test("o resumo pede `compareceu` à IA, e a falta vai escrita na frente do porquê da temperatura", async () => {
+  const frio = { ...SUMMARY, compareceu: false, temperatura: "frio", temperaturaPorque: "O lead não entrou na reunião." };
+  const f = makeAnthropicFetch(frio);
+  const a = makeAnthropic({ fetch: f, apiKey: "sk-test" });
+  await a.summarizeCall({ transcript: "Leo: alô? alguém aí?", lead: { name: "Ana" } });
+  const schema = f.calls[0].body.output_config.format.schema;
+  assert.equal(schema.properties.compareceu.type, "boolean");
+  assert.ok(schema.required.includes("compareceu"), "a presença é obrigatória no resumo");
+  assert.match(sysOf(f.calls[0].body), /PRESENÇA e TEMPERATURA são perguntas diferentes/);
+
+  // a marca que o CRM novo lê no texto copiado pelo Espelho ("Temperatura: frio — Não compareceu. …")
+  assert.equal(markAttendance(frio).temperaturaPorque, `${NO_SHOW_MARK}. O lead não entrou na reunião.`);
+  assert.equal(markAttendance(markAttendance(frio)).temperaturaPorque, `${NO_SHOW_MARK}. O lead não entrou na reunião.`, "não repete a marca");
+  assert.equal(markAttendance({ ...frio, temperaturaPorque: "" }).temperaturaPorque, `${NO_SHOW_MARK}.`);
+  // quem veio e não se interessou fica como a IA escreveu: frio, sem a marca
+  const veio = { ...frio, compareceu: true, temperaturaPorque: "Disse que a ferramenta não serve para o estoque dele." };
+  assert.equal(markAttendance(veio), veio);
+  // a frase é reservada: no lead que compareceu ela não abre o porquê
+  assert.equal(markAttendance({ ...veio, temperaturaPorque: "Não compareceu no horário, mas entrou depois e conversou." }).temperaturaPorque.startsWith(NO_SHOW_MARK), false);
+  // resumo de antes da marca passa intacto
+  const antigo = { ...SUMMARY, temperatura: "frio" };
+  assert.equal(markAttendance(antigo), antigo);
+});
+
+test("o resumo gravado pelo cockpit leva a marca da falta no campo e no texto da timeline", async () => {
+  const repo = makeMemRepo();
+  await repo.create("products", { id: "leverads", name: "LeverAds" });
+  await repo.create("leads", { id: "l-furo", saas: "leverads", name: "Furo", stage: "Call agendada", callUrl: "https://meet.google.com/fff-ffff-fff", meetEventId: "ev-furo" });
+  const summary = { ...SUMMARY, compareceu: false, temperatura: "frio", temperaturaPorque: "Só a equipe falou na call.", followup: { quando: "", nota: "", whatsapp: "" } };
+  const anthropic = { configured: () => true, summarizeCall: async () => ({ summary }) };
+  const s = makeCallSummarizer({ repo, google: fakeGoogle(TRANSCRIPT), anthropic, log: { warn() {}, info() {}, error() {} } });
+  const r = await s.summarizeLead("l-furo");
+  assert.equal(r.ok, true);
+  const act = (await repo.list("activities")).find((a) => a.lead === "l-furo" && a.meta?.event === "call_summary");
+  assert.equal(act.meta.summary.compareceu, false);
+  assert.equal(act.meta.summary.temperaturaPorque, `${NO_SHOW_MARK}. Só a equipe falou na call.`);
+  assert.match(act.text, /temperatura: frio \(Não compareceu\. Só a equipe falou na call\.\)/);
+});
+
+test("retroativo: a IA diz a presença a partir de um resumo que já existe", async () => {
+  const f = makeAnthropicFetch({ compareceu: true });
+  const a = makeAnthropic({ fetch: f, apiKey: "sk-test" });
+  const r = await a.attendanceOfSummary({ resumo: "Rafael achou o plano caro e disse que não serve para estoque usado.", porque: "Declarou baixo interesse.", temperatura: "frio" });
+  assert.equal(r.compareceu, true);
+  const body = f.calls[0].body;
+  assert.deepEqual(body.output_config.format.schema.required, ["compareceu"]);
+  assert.match(body.messages[0].content, /Declarou baixo interesse/);
+  // resposta sem a presença não vira "compareceu" por omissão
+  const ruim = makeAnthropic({ fetch: makeAnthropicFetch({ outra: 1 }), apiKey: "sk-test" });
+  await assert.rejects(() => ruim.attendanceOfSummary({ resumo: "x" }), /sem a presença/);
 });

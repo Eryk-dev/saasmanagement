@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   leadClassOf, LEAD_CLASSES, classCounts, cashBucketsIn, cashCollectedIn,
-  contactAttribution, dayKey, callOutcome, callWitness, callCohortIn,
+  contactAttribution, dayKey, callOutcome, callWitness, callCohortIn, witnessVerdict,
 } from "../src/metrics/metrics-core.js";
 
 const inWin = (iso) => !!iso && dayKey(iso) >= "2026-08-01" && dayKey(iso) <= "2026-08-31";
@@ -72,21 +72,54 @@ const PROD = {
     { stage: "Ganho", kind: "ganho" },
   ],
 };
-const sum = (at, temperatura, kind = "call") =>
-  ({ at, type: "system", meta: { event: "call_summary", kind, summary: { temperatura } } });
+// `compareceu` (10/12): a presença que o resumo novo diz em separado da temperatura; sem ele é o resumo de antes da marca.
+const sum = (at, temperatura, kind = "call", compareceu = undefined) =>
+  ({ at, type: "system", meta: { event: "call_summary", kind, summary: { temperatura, ...(compareceu === undefined ? {} : { compareceu }) } } });
 
-test("callOutcome: testemunha FRIA vira no-show mesmo com card desqualificado por outro motivo", () => {
+test("callOutcome: testemunha FRIA de antes da marca vira no-show mesmo com card desqualificado por outro motivo", () => {
   const l = { id: "a", stage: "Desqualificado", lostReason: "sem_fit", callAt: "2026-07-17T14:00:00-03:00" };
   const acts = { a: [sum("2026-07-17T17:57:00-03:00", "frio")] };
   const r = callOutcome(PROD, [l], (id) => acts[id] || [], "2026-08-03");
-  assert.deepEqual(r, { shown: 0, noShow: 1, pending: 0, won: 0 }); // sem a testemunha contaria shown
+  assert.deepEqual(r, { shown: 0, noShow: 1, pending: 0, won: 0, sold: 0 }); // sem a testemunha contaria shown
+});
+
+test("callOutcome: frio com `compareceu` é call realizada (o cliente veio e não se interessou), mesmo com o card parado", () => {
+  // Leo, 10/12: "às vezes o cliente não tem interesse e compareceu". Antes frio era sempre furo.
+  const parado = { id: "p", stage: "Call agendada", callAt: "2026-07-17T14:00:00-03:00" };
+  const desq = { id: "d", stage: "Desqualificado", lostReason: "outro", callAt: "2026-07-17T15:00:00-03:00" };
+  const acts = { p: [sum("2026-07-17T17:57:00-03:00", "frio", "call", true)], d: [sum("2026-07-17T18:10:00-03:00", "frio", "call", true)] };
+  const r = callOutcome(PROD, [parado, desq], (id) => acts[id] || [], "2026-08-03");
+  assert.deepEqual(r, { shown: 2, noShow: 0, pending: 0, won: 0, sold: 0 });
+});
+
+test("callOutcome: `compareceu` falso é furo mesmo com o card desqualificado por outro motivo ou avançado", () => {
+  // "Desqualificado: outro" depois da sala vazia era contado como realizada pelo card.
+  const desq = { id: "d", stage: "Desqualificado", lostReason: "outro", callAt: "2026-07-17T15:00:00-03:00" };
+  const fu = { id: "f", stage: "Follow-up", callAt: "2026-07-18T15:00:00-03:00" };
+  const acts = { d: [sum("2026-07-17T18:10:00-03:00", "frio", "call", false)], f: [sum("2026-07-18T18:10:00-03:00", "frio", "call", false)] };
+  const r = callOutcome(PROD, [desq, fu], (id) => acts[id] || [], "2026-08-03");
+  assert.deepEqual(r, { shown: 0, noShow: 2, pending: 0, won: 0, sold: 0 });
+  assert.equal(witnessVerdict(callWitness(acts.d)), "noShow");
+  assert.equal(witnessVerdict({ temperatura: "frio", compareceu: true }), "shown");
+  assert.equal(witnessVerdict({ temperatura: "", compareceu: null }), null);
+});
+
+test("callOutcome: a call de HOJE ainda vai acontecer; só a de ontem que não virou nada é furo", () => {
+  // Leo, 10/12: com `>` a call marcada para as 13h já era falta às 10h da manhã.
+  const hoje = { id: "h", stage: "Call agendada", callAt: "2026-08-03T13:00:00-03:00" };
+  const ontem = { id: "o", stage: "Call agendada", callAt: "2026-08-02T13:00:00-03:00" };
+  const furoHoje = { id: "n", stage: "No show", callAt: "2026-08-03T09:00:00-03:00" };
+  const feitaHoje = { id: "q", stage: "Call agendada", callAt: "2026-08-03T09:30:00-03:00" };
+  const acts = { q: [sum("2026-08-03T10:20:00-03:00", "morno", "call", true)] };
+  const r = callOutcome(PROD, [hoje, ontem, furoHoje, feitaHoje], (id) => acts[id] || [], "2026-08-03");
+  assert.deepEqual(r, { shown: 1, noShow: 2, pending: 1, won: 0, sold: 0 });
 });
 
 test("callOutcome: testemunha MORNA vira realizada mesmo com card parado em call vencida", () => {
   const l = { id: "b", stage: "Call agendada", callAt: "2026-07-23T09:00:00-03:00" };
   const acts = { b: [sum("2026-07-23T13:12:00-03:00", "morno")] };
   const r = callOutcome(PROD, [l], (id) => acts[id] || [], "2026-08-03");
-  assert.deepEqual(r, { shown: 1, noShow: 0, pending: 0, won: 0 }); // sem a testemunha contaria no-show
+  assert.deepEqual(r, { shown: 1, noShow: 0, pending: 0, won: 0, sold: 0 }); // sem a testemunha contaria no-show
 });
 
 test("callOutcome: GANHO vence a testemunha; sem testemunha vale o card (futuro = a realizar)", () => {
@@ -94,7 +127,7 @@ test("callOutcome: GANHO vence a testemunha; sem testemunha vale o card (futuro 
   const future = { id: "f", stage: "Call agendada", callAt: "2026-08-10T10:00:00-03:00" };
   const acts = { w: [sum("2026-07-16T13:00:00-03:00", "frio")] }; // ruído: quem fechou apareceu
   const r = callOutcome(PROD, [won, future], (id) => acts[id] || [], "2026-08-03");
-  assert.deepEqual(r, { shown: 1, noShow: 0, pending: 1, won: 1 });
+  assert.deepEqual(r, { shown: 1, noShow: 0, pending: 1, won: 1, sold: 1 });
 });
 
 test("callWitness: pega o resumo de call mais recente e ignora o de integração", () => {
@@ -114,7 +147,7 @@ test("callOutcome: testemunha de OUTRA janela não fala — remarcada pro mês s
   const l = { id: "r", stage: "Call agendada", callAt: "2026-08-10T08:00:00-03:00" };
   const acts = { r: [sum("2026-07-20T12:55:00-03:00", "morno")] };
   const r = callOutcome(PROD, [l], (id) => acts[id] || [], "2026-08-03", inAug);
-  assert.deepEqual(r, { shown: 0, noShow: 0, pending: 1, won: 0 }); // não conta como realizada nesta janela
+  assert.deepEqual(r, { shown: 0, noShow: 0, pending: 1, won: 0, sold: 0 }); // não conta como realizada nesta janela
 });
 
 test("callCohortIn: call transcrita entra na safra mesmo com callAt remarcado ou limpo", () => {

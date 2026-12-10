@@ -114,7 +114,7 @@ test("callResultOf é o mesmo classificador que o callOutcome soma", () => {
   const sum = callOutcome(PRODUCT, list, actsOf, "2026-09-10");
   const each = list.map((l) => callResultOf(PRODUCT, l, actsOf, "2026-09-10"));
   assert.deepEqual(each, ["won", "shown", "noShow", "pending"]);
-  assert.deepEqual(sum, { shown: 2, noShow: 1, pending: 1, won: 1 });
+  assert.deepEqual(sum, { shown: 2, noShow: 1, pending: 1, won: 1, sold: 1 });
 });
 
 async function buildApp({ social = fakeSocial(), user = null } = {}) {

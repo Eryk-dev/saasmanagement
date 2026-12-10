@@ -432,7 +432,8 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
       const noReplyOf = unanswered.get(uid) || { count: 0, leadIds: [] };
 
       // Show-rate e calls→ganho sobre o cohort de calls agendadas (callOutcome).
-      const { shown, noShow, pending, won: wonFromCalls } = callOutcome(booked);
+      // `sold`: das calls da safra, as que já viraram VENDA (com a regra do pagamento, só depois do 1º pagamento).
+      const { shown, noShow, pending, sold: wonFromCalls } = callOutcome(booked);
       const leadsNew = cohort.length;
       const leadsPrev = hasPrev ? mine.filter((l) => inPrev(l.createdAt)).length : null;
       // Contatados = a MESMA régua do funil (24/07): leads cujo 1º contato
@@ -609,7 +610,6 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
       // contrato cheio fica em `contracted`, ao lado.
       const revenue = round2(revenueOf(wonLeads, valueOf) + upsellRevenue);
       const contracted = round2(tcvOf(wonLeads) + upsellContractedOf(upsMine));
-      const wonPlatformN = wonLeads.filter((l) => isRealLead(l)).length;
       const coreWonN = wonN;
       const coreRevenue = revenue;
       // Ciclo CALL → GANHO: dias da call marcada até o fechamento (integração).
@@ -619,11 +619,18 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
       const reasonCount = {};
       for (const l of lost) { const r = l.lostReason || "nao_informado"; reasonCount[r] = (reasonCount[r] || 0) + 1; }
       const lossReasons = Object.entries(reasonCount).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
-      // Conversão na call = ganhos ÷ calls REALIZADAS mostradas no card (Leo,
-      // 25/07: a % tem que bater com won ÷ realizadas do próprio card). Divide
-      // pelo MESMO callsShown que aparece — inclui o histórico, que não tem
-      // ganho, então a taxa reflete o recorde real sobre TODAS as calls feitas.
-      const conversao = callsShown > 0 ? round2((wonPlatformN / callsShown) * 100) : null;
+      // Conversão na call POR SAFRA (Leo, 10/12): das calls REALIZADAS dele na
+      // janela, quantas já viraram venda (`sold`: com a regra do pagamento, só
+      // depois do 1º pagamento). Antes era ganhos DA JANELA ÷ calls realizadas
+      // NA JANELA (Leo, 25/07), negócios diferentes em cima e embaixo: com a
+      // venda contando no dia do pagamento, 3 vendas de calls de agosto e
+      // novembro sobre 1 call de dezembro deram 300%. Agora nunca passa de
+      // 100%; a venda de follow-up entra na taxa do mês em que a CALL
+      // aconteceu (sobe a taxa daquele mês quando paga) e segue em `won` e
+      // `revenue` do mês em que pagou. O denominador é o MESMO callsShown do
+      // card (inclui o histórico, que não tem venda).
+      const wonFromCalls = callOut.sold;
+      const conversao = callsShown > 0 ? round2((wonFromCalls / callsShown) * 100) : null;
       // Follow-up: fila atual em dia + resgate da janela (réguas no bloco acima).
       const fuNow = mine.filter((l) => kindOf(product, l.stage) === "followup");
       // Follow-up é por DIA (followup-contacts.js): em dia enquanto o dia do
@@ -649,7 +656,8 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
         won: wonN, revenue: round2(revenue), contracted, lost: lost.length,
         upsells: upsellN, upsellRevenue, // a parte do won/revenue que veio de upsell (venda pra cliente atual)
         conversaoCall: conversao,
-        winRateCall: calls > 0 ? round2((wonPlatformN / calls) * 100) : null,
+        wonFromCalls, // das calls dele da janela, quantas já viraram venda (numerador da conversão)
+        winRateCall: calls > 0 ? round2((wonFromCalls / calls) * 100) : null,
         revenuePerCall: calls > 0 ? round2(coreRevenue / calls) : null,
         ticket: coreWonN > 0 ? round2(coreRevenue / coreWonN) : null,
         keyWon: keyWonLeads.length + keyUpsMine.length,                // contas grandes que ELE fechou na janela (upsell incluso)
@@ -817,7 +825,7 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
     // Base do comparecimento = só o que JÁ deveria ter acontecido (exclui as
     // calls futuras): realizadas + não compareceram.
     const dueN = shownN + noShowN;
-    const wonFromCallsN = teamOutcome.won; // SEM ajuste: ganho segue os registros
+    const wonFromCallsN = teamOutcome.sold; // SEM ajuste: ganho segue os registros (venda = paga, pela régua oficial)
     // Upsell do time: TODOS os registrados na janela (com ou sem soldBy) —
     // soma dos cards + os sem vendedor carimbado, pra meta da empresa fechar.
     const teamUpsAll = upsellSales;
@@ -848,11 +856,13 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
       // (exclui as futuras): realizadas ÷ (realizadas + não compareceram).
       showRate: dueN > 0 ? round2((shownN / dueN) * 100) : null,
       wonFromCalls: wonFromCallsN, // ganhos DA SAFRA (das calls deste período, quantas já viraram venda)
-      // Call agendada → ganho (safra sobre agendadas) e FECHAMENTO DO PERÍODO
-      // (ganhos do período ÷ calls realizadas no período — os DOIS lados são a
-      // soma dos cards, então o % da régua bate com os tiles ao redor).
+      // Call agendada → ganho (safra sobre agendadas) e o FECHAMENTO, que desde
+      // 10/12 é o da SAFRA (das calls realizadas na janela, quantas já viraram
+      // venda): a régua da Visão geral lê `closeRate`. `closeRatePeriod` (ganhos
+      // do período ÷ calls realizadas no período) fica só de referência: mistura
+      // venda de call antiga com call de agora e passa de 100%.
       callWinRate: bookedN > 0 ? round2((wonFromCallsN / bookedN) * 100) : null,
-      closeRate: shownN > 0 ? round2((wonFromCallsN / shownN) * 100) : null, // safra (informativo)
+      closeRate: shownN > 0 ? round2((wonFromCallsN / shownN) * 100) : null,
       closeRatePeriod: shownN > 0 ? round2((teamWonPlatform.length / shownN) * 100) : null,
       won: wonN,             // ganhos do período (por transição + upsells) = soma dos closers, sem conta grande
       wonPlatform: teamWonPlatform.length, // só fechamentos de lead da plataforma (numerador das taxas)
