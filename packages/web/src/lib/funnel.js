@@ -94,9 +94,24 @@ export const isWonLead = (saasCfg, lead) => {
   const sold = extraDeal ? !!lead?.wonAt : !!lead?.customerId;
   return sold || isWonStage(saasCfg, lead?.stage) || isPostSaleStage(saasCfg, lead?.stage);
 };
-// A venda que conta (espelho do isSoldLead da API): o ganho menos o teste grátis.
-export const isSoldLead = (saasCfg, lead) => isWonLead(saasCfg, lead) && !isTrialLead(lead);
+// O fechamento (espelho do isClosedLead da API): o ganho menos o teste grátis.
+export const isClosedLead = (saasCfg, lead) => isWonLead(saasCfg, lead) && !isTrialLead(lead);
 export const wonAtOf = (lead) => lead?.wonAt || lead?.stageSince || "";
+// A regra do pagamento (10/12/2026, espelho de needsPayment/isSoldLead/soldAtOf
+// da API, stages.js): no produto com `paymentRuleSince`, o ganho de depois do
+// corte só é VENDA com o 1º pagamento (`lead.firstPaidAt`, gravado pelo CRM
+// novo) e conta no dia dele. Negócio extra (upsell, renovação) fica de fora.
+export const needsPayment = (saasCfg, lead) => {
+  const since = Date.parse(saasCfg?.paymentRuleSince || "");
+  if (!Number.isFinite(since) || !lead) return false;
+  if (lead.dealType && lead.dealType !== "nova_venda") return false;
+  const won = Date.parse(wonAtOf(lead));
+  return Number.isFinite(won) && won >= since;
+};
+// A venda que conta (espelho do isSoldLead da API).
+export const isSoldLead = (saasCfg, lead) => isClosedLead(saasCfg, lead) && (!needsPayment(saasCfg, lead) || !!lead?.firstPaidAt);
+// Quando a venda conta: o dia do ganho, ou o do 1º pagamento quando a regra pede.
+export const soldAtOf = (saasCfg, lead) => (needsPayment(saasCfg, lead) ? String(lead?.firstPaidAt || "") : wonAtOf(lead));
 // O registro de venda que o lead carrega, sem olhar a etapa (espelho do
 // hasSaleRecord da API, crm/sale-cancel.js). Card perdido com esse registro
 // segue contando como venda até alguém cancelar.

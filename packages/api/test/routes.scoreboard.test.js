@@ -804,6 +804,38 @@ test("SDR: contratos e receita seguem o NÍVEL da pessoa, como o closer; sem tri
   await app.close();
 });
 
+test("regra do pagamento (produto com paymentRuleSince): o ganho de depois do corte só entra no placar com o 1º pagamento, no mês dele", async () => {
+  const { app, repo } = await buildApp();
+  await repo.update("products", "leverads", { paymentRuleSince: "2026-12-02T19:52:40.000Z" });
+  const ganho = (id, wonAt, amount, extra = {}) => repo.create("leads", {
+    id, saas: "leverads", owner: "u_sdr", closer: "u_clo", stage: "Ganho", amount, createdAt: "2026-11-20T12:00:00.000Z", stageSince: wonAt, wonAt, ...extra,
+  });
+  await ganho("antes", "2026-12-02T15:00:00.000Z", 1000);                                            // antes do corte: conta no ganho
+  await ganho("semPagar", "2026-12-03T14:00:00.000Z", 2000);                                          // fechou e não pagou: não é venda
+  await ganho("pago", "2026-12-03T15:00:00.000Z", 3000, { firstPaidAt: "2026-12-05T13:00:00.000Z" }); // venda de 05/12
+  await ganho("pagaEmJaneiro", "2026-12-20T15:00:00.000Z", 4000, { firstPaidAt: "2027-01-04T13:00:00.000Z" });
+
+  const dez = (await app.inject({ url: "/api/scoreboard/leverads?since=2026-12-01&until=2026-12-31" })).json();
+  const clo = dez.closer.find((x) => x.user === "u_clo");
+  assert.equal(clo.won, 2, "o ganho de antes do corte e o pago em dezembro");
+  assert.equal(clo.revenue, 4000);
+  const sdr = dez.sdr.find((x) => x.user === "u_sdr");
+  assert.equal(sdr.won, 2);
+  assert.equal(sdr.revenue, 4000);
+
+  // a venda paga em janeiro é de janeiro, mesmo ganha em dezembro
+  const jan = (await app.inject({ url: "/api/scoreboard/leverads?since=2027-01-01&until=2027-01-31" })).json();
+  assert.equal(jan.closer.find((x) => x.user === "u_clo").won, 1);
+  assert.equal(jan.closer.find((x) => x.user === "u_clo").revenue, 4000);
+
+  // sem o campo no produto a regra não vale: os quatro ganhos contam no dia do ganho
+  await repo.update("products", "leverads", { paymentRuleSince: "" });
+  const semRegra = (await app.inject({ url: "/api/scoreboard/leverads?since=2026-12-01&until=2026-12-31&fresh=1" })).json();
+  assert.equal(semRegra.closer.find((x) => x.user === "u_clo").won, 4);
+  assert.equal(semRegra.closer.find((x) => x.user === "u_clo").revenue, 10000);
+  await app.close();
+});
+
 test("closer: calls REALIZADAS entram como meta e o realizado ignora o no-show", async () => {
   const { app, repo } = await buildApp();
   await repo.create("goals", { id: "g1", saas: "leverads", scope: "role", key: "closer", metric: "callsShown", target: 73, period: "month" });

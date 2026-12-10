@@ -20,12 +20,12 @@ import { defaultRules, gradeBasis, gradeRulesOf, icpGradesOf, isIcpGrade, leadGr
 // aqui (ou em stages.js) primeiro; o metrics-consistency.test.js roda as
 // telas sobre o mesmo dataset e quebra se alguém divergir.
 
-import { kindOf, isLoss, isNoShowStage, isSoldLead, isWonLead, wonAtOf, TOUCH_TYPES, TERMINAL_KINDS } from "../crm/stages.js";
+import { kindOf, isLoss, isNoShowStage, isClosedLead, isSoldLead, isWonLead, soldAtOf, wonAtOf, TOUCH_TYPES, TERMINAL_KINDS } from "../crm/stages.js";
 import { isMentoriaLead, mentoriaFit } from "../customers/mentoria.js";
 import { isMpSale } from "../payments/mp-classify.js";
 export { isMpSale };
 
-export { isSoldLead, isWonLead, wonAtOf }; // a régua oficial de ganho, num import só
+export { isClosedLead, isSoldLead, isWonLead, soldAtOf, wonAtOf }; // a régua oficial de ganho, num import só
 
 // Dinheiro de CARTÃO DE CRÉDITO que ENTROU no mês (espelho do Mercado Pago,
 // aprovados por dateApproved). É a base do custo percentual `cartao12x` da aba
@@ -274,14 +274,16 @@ export function classCounts(leads, inWin, winAt, valueOf = FULL_VALUE) {
 
 // ── Fechamentos numa janela ──────────────────────────────────────────────────
 // Vendas da janela pela régua oficial: isSoldLead (o ganho sem o teste grátis,
-// que não é venda) + data do wonAtOf. Fallback
-// pro lead legado sem carimbo nenhum: startedAt do cliente vinculado (leadId).
+// que não é venda, e sem o ganho que ainda espera o 1º pagamento) + data do
+// soldAtOf (o dia do ganho; no produto com a regra do pagamento, o dia do 1º
+// pagamento). Fallback pro lead legado sem carimbo nenhum: startedAt do
+// cliente vinculado (leadId).
 // Retorna Map lead.id → momento da venda (só os que caem na janela).
 export function winsIn(product, leads, inWin, customerStartByLead) {
   const winAt = new Map();
   for (const l of leads) {
     if (!isSoldLead(product, l)) continue;
-    const at = wonAtOf(l) || customerStartByLead?.get(l.id) || "";
+    const at = soldAtOf(product, l) || customerStartByLead?.get(l.id) || "";
     if (at && inWin(at)) winAt.set(l.id, at);
   }
   return winAt;
@@ -644,7 +646,9 @@ export function callCohortIn(leads, actsOf, inWin) {
 // soma). Exposto pra o placar listar QUAIS leads furaram (Análise de
 // Desempenho, 10/09) com a MESMA régua da contagem.
 export function callResultOf(product, l, actsOf, today = null, inWin = null) {
-  if (isSoldLead(product, l)) return "won";
+  // O FECHAMENTO é o desfecho da call, pago ou não (como no CRM novo: a regra
+  // do pagamento decide quando a venda conta, não se a call fechou).
+  if (isClosedLead(product, l)) return "won";
   if (isWonLead(product, l)) return "shown"; // teste grátis: a call aconteceu, a venda ainda não
   const lost = isLoss(product, l.stage);
   const w = callWitness(actsOf(l.id));
@@ -715,9 +719,9 @@ export function referralsByCollector(product, leads, actsOf, inWin, { today = nu
     const r = row(String(l.referralCollectedBy));
     if (inWin(l.referralAt || l.createdAt)) r.collected++;
     if (isSoldLead(product, l)) {
-      const at = wonAtOf(l) || "";
+      const at = soldAtOf(product, l) || "";
       if (at && inWin(at)) { r.closed++; r.value = round2(r.value + rates.closed); }
-      continue; // fechou: paga no lugar da reunião, na janela do fechamento
+      continue; // vendeu: paga no lugar da reunião, na janela em que a venda conta
     }
     if (!cohort.has(l.id)) continue;
     const res = callResultOf(product, l, actsOf, today, inWin);

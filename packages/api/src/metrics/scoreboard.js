@@ -9,7 +9,7 @@
 
 import { careerRuleOf, compGoalFor, compLevelOf, leveledRoleOf, promotionEligibility, teamBonusProducts } from "../comp/comp-plan.js";
 import { RATE_BENCHMARKS, cachedPipelinePace, computeWindowGoal } from "./pipeline-pace.js";
-import { DAY_MS as DAY, REFERRAL_RATES, callCohortIn, callOutcome as coreCallOutcome, callResultOf as coreCallResultOf, cashBucketsIn, churnRateIn, classCounts, contactAttribution, customerStartMap, dayKey, firstResponseAttribution, followupTouches, gradeBasis, gradeRulesOf, isIcpLead, isKeyAccountLead, isKeyAccountUpsell, isPartnerSaleLead, isRealLead, isReferralLead, isSaleLead, isSocialSellingLead, isSoldLead, keyAccountIds, partnerSaleOf, mentoriaScore, npsIndex, rangeFromQuery, referralsByCollector, revenueOf, round2, saleValuer, tcvOf, unansweredContacts, upsellContractedOf, upsellRevenueOf, upsellSalesIn, upsellValuer, winsIn } from "./metrics-core.js";
+import { DAY_MS as DAY, REFERRAL_RATES, callCohortIn, callOutcome as coreCallOutcome, callResultOf as coreCallResultOf, cashBucketsIn, churnRateIn, classCounts, contactAttribution, customerStartMap, dayKey, firstResponseAttribution, followupTouches, gradeBasis, gradeRulesOf, isIcpLead, isKeyAccountLead, isKeyAccountUpsell, isPartnerSaleLead, isRealLead, isReferralLead, isSaleLead, isSocialSellingLead, isClosedLead, keyAccountIds, partnerSaleOf, mentoriaScore, npsIndex, rangeFromQuery, referralsByCollector, revenueOf, round2, saleValuer, tcvOf, unansweredContacts, upsellContractedOf, upsellRevenueOf, upsellSalesIn, upsellValuer, winsIn } from "./metrics-core.js";
 import { metricsReader } from "./metrics-reader.js";
 import { META_CATALOG, TEAM_METRICS, deriveGoalsFromPace } from "./metas.js";
 import { isMentoriaLead } from "../customers/mentoria.js";
@@ -634,7 +634,7 @@ export async function computeScoreboard(repo, product, query = {}, { now = () =>
         return !!day && day >= hojeBrt;
       }).length;
       const fuCohort = followupCohortOf(mine);
-      const followupWon = fuCohort.filter((l) => isSoldLead(product, l)).length;
+      const followupWon = fuCohort.filter((l) => isClosedLead(product, l)).length; // resgate = fechou (pago ou não: é desfecho, não venda datada)
       return {
         user: uid, name: nameOf(uid),
         targets: personTargets(uid, "closer", {

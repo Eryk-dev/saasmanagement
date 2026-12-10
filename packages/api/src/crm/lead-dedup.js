@@ -30,7 +30,7 @@ export async function findDuplicateLead(repo, { saas = "", phone = "", email = "
 // Estado do funil manda — re-entrada NUNCA sobrescreve estes.
 const PROTECTED = new Set([
   "id", "saas", "stage", "stageSince", "owner", "closer", "integrator",
-  "nextActionAt", "callAt", "integrationAt", "wonAt", "customerId", "amount",
+  "nextActionAt", "callAt", "integrationAt", "wonAt", "firstPaidAt", "customerId", "amount",
   "paymentMethod", "planClosed", "proposalUrl", "proposta_id", "proposal_edit_url",
   "createdAt", "shopifyOrderId", "internal", "disqualified", "lostReason",
   "lostNote", "formExit", "partner", "partnerSeller", "paymentPending",
