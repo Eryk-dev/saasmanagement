@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { firstTouchText, firstTouchPriceText, isAutoPecas, leadPainFocus, priceMorningParts, reminderText } from "../src/sdr/sdr-flow.js";
+import { firstTouchText, firstTouchPriceText, isAutoPecas, isOneAccount, leadPainFocus, priceMorningParts, reminderText } from "../src/sdr/sdr-flow.js";
 import { SDR_TEMPLATES } from "../src/sdr/sdr-templates.leverads.js";
 
 // Autopeças com dor de gestão (A-E) ouve clonagem + OEM juntos (Leo, 23/08);
@@ -16,6 +16,15 @@ test("firstTouchText: outro nicho com dor A-E não puxa OEM; dor OEM não duplic
   assert.ok(!/OEM/.test(semOem));
   const oem = firstTouchText({ nome: "Zé", resumo: "1 conta · autopeças", pain: { code: "OEM", mode: "oem" }, niche: "autopecas" });
   assert.equal((oem.match(/OEM/g) || []).length, 1, "dor OEM cita OEM uma vez só");
+});
+
+test("firstTouchText: 1 conta sem dor de anúncio pergunta a dor, sem multi-contas, e é o corpo do template #R-133", () => {
+  const t = firstTouchText({ nome: "Felipe", sdrName: "Ana", resumo: "1 conta · até 500 anúncios", pain: null, niche: "outros", oneAccount: true });
+  assert.ok(!/múltiplas contas|clonagem/.test(t));
+  assert.match(t, /o que mais pesa hoje na sua operação/);
+  const body = SDR_TEMPLATES.find((x) => x.name === "sdr_primeiro_toque_uma_conta").body;
+  assert.equal(t, body.replace("{{1}}", "Felipe").replace("{{2}}", "Ana").replace("{{3}}", "1 conta · até 500 anúncios"));
+  assert.ok(isOneAccount({ accounts: "1" }, null) && !isOneAccount({ accounts: "2-3" }, null) && !isOneAccount({ accounts: "1" }, { mode: "clone" }) && !isOneAccount({}, null));
 });
 
 test("isAutoPecas aceita variações de escrita #R-013", () => {
