@@ -448,10 +448,9 @@ function MetasWorkspace({product}) {
   const mesesFuturos = todosMeses.filter((m) => !m.past && !m.current);
   const horizon = data?.company?.horizon || null;
   // Métricas sem campo de vaga: as que seguem o plano de REMUNERAÇÃO
-  // (contratos/receita do closer, por nível) e as que são a META DO MÊS DA
-  // EQUIPE (contratos/receita do SDR) — o placar resolve as duas sozinho.
+  // (contratos/receita de SDR e closer, por nível) — o placar resolve sozinho.
   const compKeys = new Set();
-  for (const r of data?.roles || []) for (const m of r.metrics) if (m.compPlan || m.teamGoal) compKeys.add(rk(r.role, m.metric));
+  for (const r of data?.roles || []) for (const m of r.metrics) if (m.compPlan) compKeys.add(rk(r.role, m.metric));
 
   // ── Réguas ao vivo: o vendido do pace contra o alvo que estiver no campo. ──
   // Digitar já move a barra (a conta é local); salvar é o que grava no produto.
@@ -494,9 +493,8 @@ function MetasWorkspace({product}) {
   // o Leo confere e clica em salvar). As taxas ficam como estão — são a ambição
   // que ALIMENTA a cadeia, não resultado dela.
   function applyDerived() {
-    // Contratos/receita de SDR e closer ficam de fora: o closer segue o plano
-    // de remuneração por pessoa, o SDR segue a meta do mês da equipe — nenhum
-    // dos dois tem campo de vaga pra preencher.
+    // Contratos/receita de SDR e closer ficam de fora: os dois seguem o plano
+    // de remuneração por pessoa — nenhum tem campo de vaga pra preencher.
     const list = (data?.derived?.goals || []).filter((g) => !compKeys.has(rk(g.role, g.metric)));
     if (!list.length) return;
     setRoleVals((p) => ({ ...p, ...Object.fromEntries(list.map((g) => [rk(g.role, g.metric), String(Math.round(g.target))])) }));
@@ -535,13 +533,8 @@ function MetasWorkspace({product}) {
   // De onde vem o número que a pessoa persegue hoje, sem ajuste.
   function vigente(u, metric) {
     const role = roleOfUser(u);
-    // SDR: a meta do mês da equipe, inteira (contratos = receita ÷ ticket do
-    // mês anterior; receita = meta do mês da empresa).
-    if (role === "sdr") {
-      const d = data?.derived;
-      const v = metric === "won" ? d?.won : d?.target;
-      return v > 0 ? { value: v, from: "meta do mês da equipe" } : null;
-    }
+    // SDR e closer: o nível da pessoa no plano de Remuneração (10/12/2026: o
+    // SDR deixou de seguir a meta do mês da equipe, como no CRM novo).
     const plan = planOfUser(u);
     if (plan) {
       const v = metric === "won" ? plan.metaContracts : plan.metaRevenue;
@@ -604,7 +597,7 @@ function MetasWorkspace({product}) {
       // metas por vaga: manda tudo (vazio = servidor apaga → volta pro padrão).
       // As do plano de remuneração não têm campo de vaga: não manda nem apaga.
       for (const r of data.roles) for (const m of r.metrics) {
-        if (m.compPlan || m.teamGoal) continue;
+        if (m.compPlan) continue;
         goals.push({ scope: "role", key: r.role, metric: m.metric, target: roleVals[rk(r.role, m.metric)] });
       }
       // overrides atuais
@@ -756,7 +749,7 @@ function MetasWorkspace({product}) {
               {data.roles.map((r) => (
                 <Card key={r.role} title={r.label} hint={r.hint}>
                   <div className="metas-role-fields">
-                    {r.metrics.filter((m) => !m.compPlan && !m.teamGoal).map((m) => (
+                    {r.metrics.filter((m) => !m.compPlan).map((m) => (
                       <label key={m.metric} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderBottom: "1px solid var(--line-faint)" }}>
                         <span style={{ flex: 1, fontSize: 13.5, color: "var(--fg-2)", minWidth: 0 }}>
                           {m.label}
@@ -793,26 +786,6 @@ function MetasWorkspace({product}) {
                         Remuneração (o placar aplica o plano por cima de vaga e
                         derivado). A régua aparece por pessoa; edita na tela
                         Remuneração, e o ajuste por pessoa abaixo ainda vence. */}
-                    {/* SDR: contratos e receita são a META DO MÊS DA EQUIPE
-                        (Leo, 06/10): a receita do mês da empresa e os contratos
-                        que saem dela pelo ticket do mês anterior. Sem campo de
-                        vaga e sem nível do plano; o ajuste por pessoa vence. */}
-                    {r.metrics.some((m) => m.teamGoal) && (
-                      <div title="Contratos e receita do SDR são a meta do mês da equipe: a meta de receita do mês (card Empresa) e a meta de contratos que sai dela (receita ÷ ticket médio do mês anterior). Não reparte por pessoa; só o ajuste por pessoa, no card mais abaixo, passa na frente."
-                        style={{ marginTop: 12, background: "var(--bg-inset)", border: "1px solid var(--line-1)", borderRadius: "var(--r-3)", padding: "10px 12px", cursor: "help" }}>
-                        <div className="kicker accent" style={{ fontWeight: 600, marginBottom: 7 }}>
-                          Contratos e receita · meta do mês da equipe <span className="dim" style={{ letterSpacing: 0 }}>ⓘ</span>
-                        </div>
-                        <div style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "3px 0", fontSize: 12.5 }}>
-                          <span style={{ flex: 1 }} className="dim">
-                            {data.derived?.ticketMonth ? `receita do mês ÷ ticket de ${mesCurto(data.derived.ticketMonth)}` : "receita do mês ÷ ticket médio"}
-                          </span>
-                          <span className="tnum" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
-                            {data.derived?.won != null ? `${int(data.derived.won)} contratos` : "— contratos"} · {money(data.derived?.target || 0)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
                     {r.metrics.some((m) => m.compPlan) && (
                       <div title="Contratos e receita são meta POR PESSOA, pelo nível dela (1 jr · 2 pl · 3 sn) no plano de Remuneração: vencem a meta de vaga e a derivada do pace. Edita na tela Remuneração; só o ajuste por pessoa, no card mais abaixo, passa na frente."
                         style={{ marginTop: 12, background: "var(--bg-inset)", border: "1px solid var(--line-1)", borderRadius: "var(--r-3)", padding: "10px 12px", cursor: "help" }}>
