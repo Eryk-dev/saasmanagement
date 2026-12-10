@@ -11,7 +11,7 @@ import { handleSdrInbound } from "../sdr/sdr-flow.js";
 import { transcriber as defaultTranscriber } from "./transcribe.js";
 import { transcribeInbound } from "./wa-transcribe.js";
 import { markBroadcastDeliveryFailed } from "../marketing/broadcast-wa.js";
-import { formatSummaryText } from "../calls/call-summaries.js";
+import { formatSummaryText, markAttendance } from "../calls/call-summaries.js";
 import { logActivity, onOutboundMessage } from "../crm/lead-flow.js";
 import { UPSTREAM_FAILED, NOT_CONFIGURED } from "../platform/http-status.js";
 import { threadOwner, ticketFromThread } from "./thread-owner.js";
@@ -876,13 +876,14 @@ export function registerWhatsappRoutes(app, repo, { whatsapp, anthropic = null, 
     if (lead && anthropic?.configured?.()) {
       try {
         const brt = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-        const { summary } = await anthropic.summarizeCall({
+        const { summary: raw } = await anthropic.summarizeCall({
           transcript,
           lead: { name: lead.name, company: lead.company, niche: lead.niche, stage: lead.stage },
           productName: product?.name || "LeverAds",
           callDate: brt(call.startedAt || Date.now()),
           today: brt(new Date()),
         });
+        const summary = markAttendance(raw);
         await logActivity(repo, {
           saas: lead.saas || call.saas || "",
           lead: lead.id,

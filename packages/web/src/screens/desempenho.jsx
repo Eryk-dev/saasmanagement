@@ -353,7 +353,7 @@ function DesempenhoWorkspace({product,onOpenLead}) {
               emptyTitle="Nenhum SDR neste produto" emptyHint="Marque a etiqueta SDR em Ajustes → Equipe pra pessoa aparecer aqui."
               cols={[
                 { label: "Ritmo · 7d", title: "toques por dia nos últimos 7 dias corridos (mesma régua do funil: toque na timeline pelo autor)", right: false },
-                { label: "No-show", title: "calls dos leads dela que não aconteceram (call vencida sem virar nada, furo marcado ou IA frio)" },
+                { label: "No-show", title: "calls dos leads dela que não aconteceram (call vencida sem virar nada, furo marcado ou resumo da IA dizendo que o lead não compareceu)" },
                 { label: "Agendadas", title: "calls dos leads dela pela data da call" },
                 { label: "Com ICP", title: "das agendadas, as com nota de ICP da régua do produto (a faixa que vai pro closer sênior) · passe o mouse no número pra ver de onde veio a nota" },
                 { label: "Contatos", title: "leads cujo 1º contato humano na janela foi dela" },

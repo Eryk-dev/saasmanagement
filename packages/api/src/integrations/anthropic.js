@@ -15,9 +15,13 @@ const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5.6-luna";
 const SUMMARY_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["resumo", "temperatura", "temperaturaPorque", "dores", "objecoes", "compromissos", "followup", "retomada"],
+  required: ["resumo", "compareceu", "temperatura", "temperaturaPorque", "dores", "objecoes", "compromissos", "followup", "retomada"],
   properties: {
     resumo: { type: "string", description: "O que foi conversado, em 3 a 5 frases diretas" },
+    // A PRESENÇA separada da temperatura (Leo, 10/12): o placar conta "call
+    // realizada" por aqui (metrics-core.js `callWitness`). Antes a régua era
+    // frio = não compareceu, e o cliente que veio e não se interessou virava furo.
+    compareceu: { type: "boolean", description: "O lead participou da conversa? true quando ele falou na call, mesmo que por pouco tempo e mesmo sem interesse (quem entrou só para dizer que não quer também compareceu). false quando a transcrição só tem a equipe, o lead não entrou, ou a call caiu ou foi encerrada antes de haver conversa com ele." },
     retomada: {
       type: "object", additionalProperties: false,
       required: ["combinado", "objecoes", "beneficios"],
@@ -60,7 +64,25 @@ const SUMMARY_SCHEMA = {
 
 const SYSTEM = `Você é o analista comercial da LeverAds, SaaS que clona e sincroniza anúncios entre contas de Mercado Livre e Shopee (multi-contas, proteção contra banimento, economia de operação).
 Você recebe a transcrição de uma call de vendas e extrai o que importa pro closer fazer o follow-up e fechar.
-Regras: escreva em português direto, sem formalidade e sem enrolação. NUNCA use travessão (—) em nenhum texto; use vírgula ou parênteses. Seja fiel à transcrição: não invente dor, objeção nem compromisso que não apareceu. Objeção sem resposta do closer é registrada como não resolvida. A mensagem de WhatsApp deve ser curta (2 a 4 frases), citar algo concreto da conversa e terminar com uma pergunta ou próximo passo claro.`;
+Regras: escreva em português direto, sem formalidade e sem enrolação. NUNCA use travessão (—) em nenhum texto; use vírgula ou parênteses. Seja fiel à transcrição: não invente dor, objeção nem compromisso que não apareceu. Objeção sem resposta do closer é registrada como não resolvida. A mensagem de WhatsApp deve ser curta (2 a 4 frases), citar algo concreto da conversa e terminar com uma pergunta ou próximo passo claro.
+PRESENÇA e TEMPERATURA são perguntas diferentes. "compareceu" diz só se o lead participou da conversa; "temperatura" diz o quanto ele saiu perto de comprar. O lead que veio, ouviu e disse que não tem interesse é compareceu = true com temperatura fria. A sala em que só a equipe falou, ou a call que caiu antes de a conversa começar, é compareceu = false (a temperatura fica fria, e o porquê diz que ele não participou).`;
+
+// Só a PRESENÇA, a partir de um resumo que já existe (retroativo de 10/12: os
+// resumos de antes da marca `compareceu` só tinham a temperatura, e "frio"
+// misturava a sala vazia com o cliente sem interesse). Não lê a transcrição:
+// o resumo e o porquê da temperatura já dizem se houve conversa.
+const ATTENDANCE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["compareceu"],
+  properties: {
+    compareceu: { type: "boolean", description: "true quando o lead participou da conversa (falou na call, mesmo sem interesse); false quando só a equipe aparece, o lead não entrou, ou a call caiu ou acabou antes de haver conversa com ele" },
+  },
+};
+const ATTENDANCE_SYSTEM = `Você recebe o resumo de uma call de vendas, escrito por um analista a partir da transcrição, e responde uma pergunta só: o lead PARTICIPOU da conversa?
+compareceu = true quando o resumo mostra o lead falando: contou da operação dele, respondeu perguntas, fez objeção, disse que não tem interesse, pediu para encerrar. Falta de interesse NÃO é ausência.
+compareceu = false quando o resumo diz que o lead não entrou, não participou, foi no-show, que não houve interação ou conteúdo, que só o vendedor falou, que a call caiu, durou segundos ou acabou antes de a conversa começar.
+Na dúvida entre os dois, olhe se o resumo atribui ALGUMA fala ou decisão ao lead: se sim, true; se não, false.`;
 
 // Resumo da call de INTEGRAÇÃO (onboarding/setup pós-venda) — foco em sucesso do
 // cliente, não em venda: o que foi configurado, dúvidas, pendências, próximos
@@ -762,6 +784,15 @@ export function makeAnthropic({ fetch: f = globalThis.fetch, apiKey = "", model 
     return { summary: r.parsed, usage: r.usage, model: r.model };
   }
 
+  // A presença do lead numa call que já tem resumo (ver ATTENDANCE_SYSTEM).
+  async function attendanceOfSummary({ resumo = "", porque = "", temperatura = "" } = {}) {
+    if (!configured()) throw new Error("IA não configurada — defina OPENROUTER_API_KEY (ou ANTHROPIC_API_KEY) no servidor");
+    const user = [`Temperatura registrada: ${temperatura || "?"}`, porque ? `Porquê da temperatura: ${porque}` : "", "", "Resumo da call:", String(resumo || "(vazio)")].filter((x) => x !== "").join("\n");
+    const r = await requestJson(user, { system: ATTENDANCE_SYSTEM, schema: ATTENDANCE_SCHEMA, schemaName: "call_attendance", maxTokens: 2000 });
+    if (typeof r.parsed?.compareceu !== "boolean") throw new Error("IA: resposta sem a presença");
+    return { compareceu: r.parsed.compareceu, usage: r.usage, model: r.model };
+  }
+
   // Uma call de INTEGRAÇÃO → resumo de onboarding (mesma assinatura da de venda).
   async function summarizeIntegration({ transcript, lead = {}, productName = "produto", callDate = "", today = "" }) {
     if (!configured()) throw new Error("IA não configurada — defina OPENROUTER_API_KEY (ou ANTHROPIC_API_KEY) no servidor");
@@ -1184,5 +1215,5 @@ export function makeAnthropic({ fetch: f = globalThis.fetch, apiKey = "", model 
   // Mesmo provedor/chave, OUTRO modelo (17/09): a bateria de replay compara
   // modelos com o mesmo prompt sem mexer no cliente de produção.
   const clone = ({ model: m = "" } = {}) => makeAnthropic({ fetch: f, apiKey, model: m || modelId });
-  return { configured, summarizeCall, summarizeIntegration, briefIntegration, summarizeConsultation, composeDeliverables, suggestWelcome, suggestSocialCopy, suggestCampaignCopy, improvePitch, routineSuggestion, gradeAnswer, sdrDecide, copilotCue, blogPautas, blogDraft, blogRevise, clone, model: modelId, provider: openrouter ? "openrouter" : "anthropic" };
+  return { configured, summarizeCall, attendanceOfSummary, summarizeIntegration, briefIntegration, summarizeConsultation, composeDeliverables, suggestWelcome, suggestSocialCopy, suggestCampaignCopy, improvePitch, routineSuggestion, gradeAnswer, sdrDecide, copilotCue, blogPautas, blogDraft, blogRevise, clone, model: modelId, provider: openrouter ? "openrouter" : "anthropic" };
 }

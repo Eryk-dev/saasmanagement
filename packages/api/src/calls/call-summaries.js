@@ -27,6 +27,24 @@ const MEET_KINDS = {
   },
 };
 
+// A PRESENÇA que viaja no texto (10/12). O resumo diz em `compareceu` se o lead
+// participou da conversa, e o placar daqui lê o campo (metrics-core.js
+// `callWitness`). O CRM novo recebe o resumo como TEXTO: o Espelho monta a
+// linha "Temperatura: frio — <porquê>" e não conhece campo novo. Por isso,
+// quando o lead não compareceu, o porquê da temperatura começa com esta frase
+// fixa: é por ela que o CRM novo separa a sala vazia do cliente que veio e não
+// se interessou (crm.calls.no_show). Mudar a frase aqui exige mudar lá.
+export const NO_SHOW_MARK = "Não compareceu";
+export function markAttendance(summary) {
+  if (!summary || typeof summary !== "object") return summary;
+  const why = String(summary.temperaturaPorque || "").trim();
+  const marked = why.toLowerCase().startsWith(NO_SHOW_MARK.toLowerCase());
+  if (summary.compareceu === false && !marked) return { ...summary, temperaturaPorque: why ? `${NO_SHOW_MARK}. ${why}` : `${NO_SHOW_MARK}.` };
+  // a frase é reservada: no lead que compareceu ela não pode abrir o porquê
+  if (summary.compareceu === true && marked) return { ...summary, temperaturaPorque: `Compareceu. ${why}` };
+  return summary;
+}
+
 // Texto da timeline (plain, multiline, sem travessão — regra do Leo).
 export function formatSummaryText(s) {
   const lines = [
@@ -103,13 +121,14 @@ export function makeCallSummarizer({ repo, google, googleUser = null, anthropic,
 
     const product = lead.saas ? await repo.get("products", lead.saas) : null;
     const brt = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-    const { summary } = await anthropic[cfg.ai]({
+    const { summary: raw } = await anthropic[cfg.ai]({
       transcript: t.text,
       lead: { name: lead.name, company: lead.company, niche: lead.niche, stage: lead.stage },
       productName: product?.name || "LeverAds",
       callDate: t.startTime ? brt(t.startTime) : "",
       today: brt(new Date()),
     });
+    const summary = kind === "integracao" ? raw : markAttendance(raw);
 
     await logActivity(repo, {
       saas: lead.saas || "",

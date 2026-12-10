@@ -469,7 +469,7 @@ function personRows(p, bizDays, elapsedFrac, monthFrac) {
   if (p.closer) {
     const g = p.closer.goals || {};
     flow("calls", p.closer.callsShown, monthGoal(g.callsShown), "Calls realizadas (sem no-show) vs. a meta do mês da vaga");
-    rate("conversão", p.closer.conversaoCall, g.conversaoCall?.target || 33, "Das calls que aconteceram, quantas fecharam");
+    rate("conversão", p.closer.conversaoCall, g.conversaoCall?.target || 33, "Das calls que aconteceram no período, quantas já viraram venda. A venda de follow-up conta no mês em que a call aconteceu");
     if (p.closer.followupNow > 0 || p.closer.followupCohort > 0) {
       const onTime = p.closer.followupOnTime || 0;
       const total = p.closer.followupNow || 0;
@@ -781,8 +781,8 @@ function FunilPeriodo({ team, win, pLabel, bare = false, onNav, state }) {
     // sobre os alcançados da janela (robô incluído) — o hover mostra o N de M.
     { label: "agendamento", pct: team.bookingRate, metaPct: g.bookingRate?.target || 30, num: team.bookedCohort ?? team.callsBooked, den: team.reachedCohort ?? team.contactedCohort ?? team.contacted },
     { label: "comparecimento", pct: team.showRate, metaPct: g.showRate?.target || 75, num: team.shown, den: team.shown + team.noShow },
-    // Numerador = ganho da PLATAFORMA (sem mentoria e sem upsell, que não nascem de call) — o mesmo que o servidor divide.
-    { label: "conversão", pct: team.closeRatePeriod, metaPct: g.closeRate?.target || 33, num: team.wonPlatform ?? team.won, den: team.shown },
+    // Conversão por SAFRA (10/12): das calls realizadas no período, quantas já viraram venda — o mesmo que o servidor divide.
+    { label: "conversão", pct: team.closeRate, metaPct: g.closeRate?.target || 33, num: team.wonFromCalls, den: team.shown },
   ];
   // Gargalo = a taxa mais longe da própria meta (só quando está abaixo dela).
   let worstIdx = -1;
