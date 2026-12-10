@@ -33,14 +33,14 @@ export const META_CATALOG = [
       { metric: "showRate", kind: "rate", label: "Comparecimento na call", unit: "%", hint: "das agendadas, quantas acontecem", default: pct(RATE_BENCHMARKS.showRate) },
       { metric: "contacts", kind: "flow", label: "Contatos no mês", unit: "n", default: null, team: true },
       { metric: "callsBooked", kind: "flow", label: "Calls agendadas", unit: "n", default: null, team: true },
-      // As duas pernas do SDR: contratos e receita. Desde 06/10/2026 (Leo) a
-      // meta do SDR É A META DO MÊS DA EQUIPE: a meta de receita do mês da
-      // empresa e a meta de contratos que sai dela (receita ÷ ticket médio do
-      // mês anterior). `teamGoal: true` = não é campo de vaga nem régua do
-      // plano de remuneração por nível: o goalFor do placar lê a meta do mês
-      // (inteira, sem repartir por headcount); só o ajuste por PESSOA vence.
-      { metric: "won", kind: "flow", label: "Contratos no mês", unit: "n", hint: "a meta de contratos do mês da equipe", default: null, teamGoal: true },
-      { metric: "revenue", kind: "flow", label: "Receita fechada", unit: "R$", hint: "a meta de receita do mês da equipe — faturado e recorrente contam só o recebido", default: null, teamGoal: true },
+      // As duas pernas do SDR: contratos e receita. Desde 10/12/2026 (Leo:
+      // "deixe as regras do antigo igual deixamos do novo") seguem o plano de
+      // REMUNERAÇÃO por nível da pessoa, como as do closer e como o CRM novo
+      // (`compPlan: true` = sem campo de vaga; o goalFor do placar lê o nível).
+      // De 06/10 a 10/12 eram a meta do mês da equipe, inteira (`teamGoal`),
+      // que hoje só vale pra quem aparece no placar de SDR sem trilha de nível.
+      { metric: "won", kind: "flow", label: "Contratos no mês", unit: "n", hint: "a meta de contratos do seu nível", default: null, team: true, compPlan: true },
+      { metric: "revenue", kind: "flow", label: "Receita fechada", unit: "R$", hint: "a meta de receita do seu nível — faturado e recorrente contam só o recebido", default: null, team: true, compPlan: true },
       // Mentoria: a segunda fila do SDR (Leo, 16/08). Metas SEPARADAS das duas
       // pernas acima de propósito — o funil é outro (não tem call agendada nem
       // fechamento por call) e o plano de remuneração ainda não cobre a

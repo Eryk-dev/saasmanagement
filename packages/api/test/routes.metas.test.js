@@ -428,12 +428,13 @@ test("GET: plano de remuneração exposto (padrão e doc salvo) + nível por pes
   assert.equal(r1.users.find((u) => u.id === "jon").compLevel, 2);
   assert.equal(r1.users.find((u) => u.id === "leo").compLevel, 1, "sem campo = júnior");
   assert.deepEqual(r1.compPlan.sdr.map((l) => l.metaContracts), [20, 25, 35], "padrão aprovado 04/08");
-  // SDR (06/10/2026): contratos e receita são a META DO MÊS DA EQUIPE — nem
-  // campo de vaga nem nível do plano. O closer segue no plano por nível.
+  // SDR (10/12/2026): contratos e receita seguem o plano por NÍVEL, como os
+  // do closer e como o CRM novo — sem campo de vaga e sem a meta do mês da
+  // equipe (a regra de 06/10, que ficou só pra quem não tem trilha de nível).
   const sdr = r1.roles.find((x) => x.role === "sdr");
-  assert.equal(sdr.metrics.find((m) => m.metric === "won").teamGoal, true, "contratos do SDR = meta do mês da equipe");
-  assert.equal(sdr.metrics.find((m) => m.metric === "revenue").teamGoal, true);
-  assert.ok(!sdr.metrics.find((m) => m.metric === "won").compPlan, "SDR não segue o plano por nível");
+  assert.equal(sdr.metrics.find((m) => m.metric === "won").compPlan, true, "contratos do SDR = nível do plano");
+  assert.equal(sdr.metrics.find((m) => m.metric === "revenue").compPlan, true);
+  assert.ok(!sdr.metrics.find((m) => m.metric === "won").teamGoal, "SDR não segue mais a meta do mês da equipe");
   assert.ok(!sdr.metrics.find((m) => m.metric === "contacts").teamGoal, "volume comum segue campo de vaga");
   const closer = r1.roles.find((x) => x.role === "closer");
   assert.equal(closer.metrics.find((m) => m.metric === "won").compPlan, true, "closer segue o plano, não campo de vaga");
