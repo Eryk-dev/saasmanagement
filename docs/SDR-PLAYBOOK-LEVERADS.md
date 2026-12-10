@@ -3,7 +3,7 @@
 GERADO de `packages/api/src/sdr/sdr-rules.js` (`node src/sdr/sdr-rules.js --write`). Não edite à mão: o
 teste `sdr-rulebook.test.js` recusa o arquivo quando ele difere do registro.
 
-97 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
+98 regras ativas e 2 revogadas. Cada regra tem id estável (R-nnn), a
 origem (data, quem pediu, PR ou print), o enunciado, os estados da conversa e o roteiro em que vale, a camada
 que a executa e as exceções. Toda regra ativa tem pelo menos um teste ou cena com a tag `#R-nnn`.
 
@@ -157,6 +157,12 @@ A mineração do histórico que deu origem ao tom e aos argumentos (jul-ago/2026
 - Origem: 2026-11-05, Leo (varredura 05/11 (Rita: reenviou o form às 00h06 depois de duas calls e ouviu o pitch do Lever OEM do zero, depois "vamos remarcar" sem horário))
 - Regra: A mensagem pronta do formulário vinda de quem já falou de verdade na conversa (ou já teve call, marcada ou no histórico) é o lead VOLTANDO: conta como engajado, o pitch e a descoberta não se repetem (o validador tira o pitch da IA) e a resposta reconhece a volta e convida direto com o par; com conversa marcada no futuro, lembra que está marcada. A primeira mensagem do form logo depois do 1º toque NÃO é volta (R-101).
 - Vale em: estados todos; roteiro todos; executada por state, prompt, guard (validador noPitchForReturning)
+
+### R-133 · Lead com 1 conta abre pela pergunta da dor, não pelo multi-contas
+
+- Origem: 2026-12-10, Ana ("Cliente que entrou ontem está saindo como ADS e o robô está oferecendo ads" (grupo Ajustes SDR Robô, 10/12 14:40))
+- Regra: Lead sem dor de anúncio (sourcePain vazio, sem dor declarada de Price ou OEM) que marcou 1 conta no formulário não ouve o pitch multi-contas no 1º toque: a abertura pergunta o que mais pesa na operação (preço e margem, criação de anúncio ou outra coisa), e o produto entra depois da resposta. Template sdr_primeiro_toque_uma_conta; enquanto a Meta não aprova, segue o multi. Dor A a E, OEM e Price continuam como na R-013, e 2 contas ou mais continuam no multi-contas.
+- Vale em: estados todos; roteiro todos; executada por flow, template
 
 ## Agenda e oferta de horário
 

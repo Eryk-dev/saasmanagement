@@ -757,6 +757,26 @@ test("lembretes do lead de OEM (janela fechada): templates do roteiro na frente,
   assert.equal(wa2.sent[0].name, "sdr_lembrete_link2");
 });
 
+test("lead sem dor de anúncio com 1 conta abre pela pergunta da dor, não pelo multi-contas; sem o template aprovado segue o de antes #R-133", async () => {
+  const nowRef = { t: new Date("2026-08-19T13:00:00Z") };
+  const mk = () => world({
+    product: { sdrBot: { enabled: true, enabledAt: ISO("2026-08-01T00:00:00Z") }, painMap: { B: "Banida" } },
+    leads: [
+      { id: "L1", name: "Uma", phone: "41911111111", stage: "Novo lead", accounts: "1", createdAt: ISO("2026-08-19T12:50:00Z") },
+      { id: "L2", name: "Varias", phone: "41922222222", stage: "Novo lead", accounts: "2-3", createdAt: ISO("2026-08-19T12:50:00Z") },
+      { id: "L3", name: "Dor", phone: "41933333333", stage: "Novo lead", accounts: "1", sourcePain: "B", createdAt: ISO("2026-08-19T12:50:00Z") },
+    ],
+  });
+  const wa = makeWa({ approved: ["sdr_primeiro_toque_uma_conta", "sdr_primeiro_toque_multi", "sdr_primeiro_toque_v2"] });
+  await runner(await mk(), wa, nowRef).tick();
+  const byName = Object.fromEntries(wa.sent.map((s) => [s.params[0], s.name]));
+  assert.deepEqual(byName, { Uma: "sdr_primeiro_toque_uma_conta", Varias: "sdr_primeiro_toque_multi", Dor: "sdr_primeiro_toque_multi" });
+
+  const wa2 = makeWa({ approved: ["sdr_primeiro_toque_multi", "sdr_primeiro_toque_v2"] });
+  await runner(await mk(), wa2, nowRef).tick();
+  assert.deepEqual([...new Set(wa2.sent.map((s) => s.name))], ["sdr_primeiro_toque_multi"]);
+});
+
 test("template do 1º toque escolhido pela dor: OEM aprovado vai pro lead de OEM, multi pros demais; sem específico, cai no v2 #R-100 #R-013", async () => {
   const nowRef = { t: new Date("2026-08-19T13:00:00Z") };
   const repo = await world({

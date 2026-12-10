@@ -32,6 +32,15 @@ export const SDR_TEMPLATES = [
     body: "Oiii, {{1}}. {{2}} falando, da LeverAds. Recebi seu diagnóstico aqui: {{3}}. A LeverAds te ajuda a gerenciar múltiplas contas de Mercado Livre e Shopee de forma automática, com clonagem de anúncios, estoque, atendimento e edição em um lugar só. Isso ajudaria na sua operação hoje?",
     example: ["Rafael", "Manuela", "3 a 5 contas de autopeças"],
   },
+  // Lead SEM dor de anúncio que marcou 1 conta (R-133, Ana 10/12/2026): o
+  // multi-contas não é o caso dele; a abertura pergunta a dor.
+  {
+    name: "sdr_primeiro_toque_uma_conta",
+    category: "MARKETING",
+    language: "pt_BR",
+    body: "Oiii, {{1}}. {{2}} falando, da LeverAds. Recebi seu diagnóstico aqui: {{3}}. Me conta, o que mais pesa hoje na sua operação: preço e margem, criação de anúncio ou outra coisa?",
+    example: ["Rafael", "Manuela", "1 conta · até 500 anúncios"],
+  },
   {
     name: "sdr_primeiro_toque_oem",
     category: "MARKETING",

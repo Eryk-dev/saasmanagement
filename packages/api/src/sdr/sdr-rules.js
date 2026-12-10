@@ -538,6 +538,11 @@ export const RULES = [
     statement: "O botão \"parar robô\" da conversa no CRM novo vale como o daqui (lead.sdrOff): o lead parado lá não recebe mais nada do robô, do agente nem das réguas (retomada, lembrete, confirmação, resgate, sexta). A ponte do OpenBot traz a lista de leads parados (POST /api/sdr/agent/stops, a lista troca a anterior inteira): quem entrou para, e quem saiu porque religaram lá volta. Só volta o que a ponte parou (lead.sdrOffVia); robô parado aqui, à mão ou pelo cérebro, continua parado.",
     layers: ["effects"] }),
 
+  R({ id: "R-133", cat: "descoberta", title: "Lead com 1 conta abre pela pergunta da dor, não pelo multi-contas",
+    origin: { date: "2026-12-10", by: "Ana", ref: "\"Cliente que entrou ontem está saindo como ADS e o robô está oferecendo ads\" (grupo Ajustes SDR Robô, 10/12 14:40)" },
+    statement: "Lead sem dor de anúncio (sourcePain vazio, sem dor declarada de Price ou OEM) que marcou 1 conta no formulário não ouve o pitch multi-contas no 1º toque: a abertura pergunta o que mais pesa na operação (preço e margem, criação de anúncio ou outra coisa), e o produto entra depois da resposta. Template sdr_primeiro_toque_uma_conta; enquanto a Meta não aprova, segue o multi. Dor A a E, OEM e Price continuam como na R-013, e 2 contas ou mais continuam no multi-contas.",
+    layers: ["flow", "template"] }),
+
   // ── Portão de mudança ────────────────────────────────────────────────────
   R({ id: "R-120", cat: "portao", title: "Mudança no robô passa pelo portão",
     origin: { date: "2026-08-22", by: "Leo", ref: "#736 (bateria de replay); test:sdr e rulebook em 15/10/2026" },

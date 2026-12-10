@@ -296,6 +296,7 @@ export function sdrBotConfig(product) {
       // 1º toque escolhido pela DOR DE ORIGEM; o v2 genérico é o fallback
       // enquanto os específicos não estão aprovados na Meta.
       firstTouchMulti: cfg.templates?.firstTouchMulti || "sdr_primeiro_toque_multi",
+      firstTouchOneAccount: cfg.templates?.firstTouchOneAccount || "sdr_primeiro_toque_uma_conta",
       // ROTEIRO LEVER OEM (Leo, 05/10): abordagem nova no v2; o v1 segue de
       // fallback enquanto a Meta não aprova (e pra lead sem nome utilizável).
       firstTouchOem: cfg.templates?.firstTouchOem || "sdr_primeiro_toque_oem_v2",
@@ -468,11 +469,16 @@ export function firstTouchPriceText({ nome }) {
   return `Oiii${nome ? ` ${nome}` : ""}, tudo bem? Recebemos aqui seu interesse, com o Lever Price você cadastra uma vez só o custo, a margem e o imposto de cada produto e, a partir daí, tudo acontece de forma automática: a plataforma confere seus anúncios no Mercado Livre 24 horas por dia, a cada minuto, mantém seu lucro dentro do esperado e ainda coloca seus produtos nas melhores promoções do ML: relâmpago, campanhas como Black Friday e 10.10, rebate e, quando não tem nenhuma delas, cria a promoção do vendedor pra seu anúncio nunca ficar fora de oferta. Isso ajudaria na sua operação?`;
 }
 
-export function firstTouchText({ nome, sdrName, resumo, pain = null, niche = "" }) {
+// Lead sem dor de anúncio que marcou 1 conta no formulário (R-133, Ana
+// 10/12/2026): o multi-contas não é o caso dele, e a abertura pergunta a dor.
+export const isOneAccount = (lead, pain) => !pain && String(lead?.accounts ?? "").trim() === "1";
+
+export function firstTouchText({ nome, sdrName, resumo, pain = null, niche = "", oneAccount = false }) {
   if (pain?.mode === "oem") return firstTouchOemText({ nome });
   if (pain?.mode === "price") return firstTouchPriceText({ nome });
   const oi = nome ? `Oiii, ${nome}.` : "Oiii.";
   const eu = sdrName ? `${sdrName} falando, da LeverAds.` : "Aqui é da LeverAds.";
+  if (oneAccount) return `${oi} ${eu} Recebi seu diagnóstico aqui: ${resumo}. Me conta, o que mais pesa hoje na sua operação: preço e margem, criação de anúncio ou outra coisa?`;
   // Lead de PRICE não leva o puxadinho do OEM: ele clicou num criativo de
   // preço, e somar um segundo produto na abertura dilui a única coisa que o
   // trouxe. Sem dor nenhuma o comportamento é o de antes (autopeças ouve o OEM).
@@ -938,10 +944,11 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
           const resumo = leadDigest(product, lead);
           const to = thread?.phone || phone;
           const pain = leadPainFocus(product, lead);
+          const oneAccount = isOneAccount(lead, pain);
           try {
             let via;
             if (windowOpen) {
-              await sendText({ phone: to, text: firstTouchText({ nome, sdrName, resumo, pain, niche: lead.niche }), phoneId, saas: product.id, leadId: lead.id });
+              await sendText({ phone: to, text: firstTouchText({ nome, sdrName, resumo, pain, niche: lead.niche, oneAccount }), phoneId, saas: product.id, leadId: lead.id });
               via = "text";
             } else {
               const names = await approvedNames();
@@ -955,7 +962,7 @@ export function makeSdrRunner({ repo, whatsapp: wa, autoCallMeet = null, log = c
                 ? [nome ? cfg.templates.firstTouchOem : "", cfg.templates.firstTouchOemV1, cfg.templates.firstTouch]
                 : pain?.mode === "price"
                   ? [nome ? cfg.templates.firstTouchPrice : "", cfg.templates.firstTouchMulti, cfg.templates.firstTouch]
-                  : [cfg.templates.firstTouchMulti, cfg.templates.firstTouch];
+                  : [oneAccount ? cfg.templates.firstTouchOneAccount : "", cfg.templates.firstTouchMulti, cfg.templates.firstTouch];
               const tplName = prefs.filter(Boolean).find((n) => names.has(n)) || null;
               if (!tplName) { stats.skipped++; continue; }
               // Parâmetros pelo corpo do template (o v2 do OEM só leva o nome).
