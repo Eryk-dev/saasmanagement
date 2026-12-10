@@ -10,7 +10,7 @@ import { leadTier } from "../lib/ui.js";
 import { api } from "../lib/api.js";
 import { useData } from "../data.jsx";
 import {
-  stageKind, phaseOf, openStages, workableStages, ladderOf, isWonStage, isSoldLead, wonAtOf,
+  stageKind, phaseOf, openStages, workableStages, ladderOf, isWonStage, isSoldLead, soldAtOf,
   nextTouch, nextTouchPill, lossReasonLabel, partnerLine,
 } from "../lib/funnel.js";
 import { usersByRole, userColor, displayName, currentUser, allUsers, canSeeScreen } from "../lib/users.js";
@@ -519,23 +519,24 @@ function PipelineBoard({ s, stages, byStage, fullByStage, sortMode, highlight, o
             setSelected={setSelected}
             onOpenLead={onOpenLead}
           />
-          {showWon && i === wonAfter && <WonSummary leads={wonLeads} />}
+          {showWon && i === wonAfter && <WonSummary s={s} leads={wonLeads} />}
         </React.Fragment>
       ))}
-      {showWon && stages.length === 0 && <WonSummary leads={wonLeads} />}
+      {showWon && stages.length === 0 && <WonSummary s={s} leads={wonLeads} />}
     </KanbanBoard>
   );
 }
 
-function WonSummary({ leads }) {
+function WonSummary({ s, leads }) {
   const now = new Date();
   // Mês do NEGÓCIO (bizDay, America/Sao_Paulo), igual à Meta do mês da Visão
   // geral: o slice do ISO cortava em UTC e uma venda das 21h+ do dia 31 caía no
   // mês seguinte só neste card, divergindo da meta.
   const month = bizDay(now).slice(0, 7);
-  // Mês pela DATA DA VENDA (wonAt), não pelo stageSince: o card anda pra
+  // Mês pela DATA EM QUE A VENDA CONTA (soldAtOf: o ganho; com a regra do
+  // pagamento, o 1º pagamento), não pelo stageSince: o card anda pra
   // Integração e recarimba o stageSince, o que jogaria o ganho pro mês errado.
-  const monthLeads = leads.filter((l) => bizDay(wonAtOf(l)).slice(0, 7) === month);
+  const monthLeads = leads.filter((l) => bizDay(soldAtOf(s, l)).slice(0, 7) === month);
   const total = monthLeads.reduce((sum, l) => sum + (Number(l.amount) || 0), 0);
   const label = now.toLocaleDateString("pt-BR", { month: "long", timeZone: "America/Sao_Paulo" });
   // A borda tracejada dava cara de placeholder vazio justamente no bloco que
@@ -545,7 +546,7 @@ function WonSummary({ leads }) {
   // o dono à direita. Era um bloco com a CONTAGEM grande e o dinheiro numa
   // linha de 12,5px — e o que fecha o mês é o dinheiro.
   const ticket = monthLeads.length ? total / monthLeads.length : 0;
-  const recentes = [...monthLeads].sort((a, b) => new Date(wonAtOf(b) || 0) - new Date(wonAtOf(a) || 0));
+  const recentes = [...monthLeads].sort((a, b) => new Date(soldAtOf(s, b) || 0) - new Date(soldAtOf(s, a) || 0));
   return <section className="capsule-navy pipeline-won">
     <header><div className="pipeline-won-title"><span>Ganho em {label}</span><span className="pipeline-won-count">{monthLeads.length}</span></div>
       <div className="pipeline-won-total">{window.fmt.moneyFull(total)}</div>
@@ -951,9 +952,9 @@ function PaceChart({ data, s, leads }) {
     : (() => {
       const local = Array.from({ length: currentDay }, () => 0);
       for (const lead of leads) {
-        if (!isSoldLead(s, lead) || !String(wonAtOf(lead)).startsWith(data.month)) continue;
-        // Dia da VENDA (wonAt), não do card: stageSince muda quando o card anda.
-        const day = Number(String(wonAtOf(lead)).slice(8, 10));
+        if (!isSoldLead(s, lead) || !String(soldAtOf(s, lead)).startsWith(data.month)) continue;
+        // Dia em que a VENDA conta (soldAtOf), não do card: stageSince muda quando o card anda.
+        const day = Number(String(soldAtOf(s, lead)).slice(8, 10));
         if (day >= 1 && day <= currentDay) local[day - 1] += Number(lead.amount) || 0;
       }
       return local;

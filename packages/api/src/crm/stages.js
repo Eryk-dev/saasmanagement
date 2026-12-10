@@ -155,10 +155,52 @@ export function isWonLead(product, lead) {
   return sold || isWon(product, lead.stage) || isPostSaleStage(product, lead.stage);
 }
 
-// A VENDA que conta em meta, placar, remuneração e relatórios: o ganho menos o
-// teste grátis (30/11/2026). O lead em teste continua ganho para o resto
-// (cliente, integração, robôs que não abordam quem já fechou).
-export const isSoldLead = (product, lead) => isWonLead(product, lead) && !isTrialLead(lead);
+// O FECHAMENTO: o ganho menos o teste grátis (30/11/2026). O lead em teste
+// continua ganho para o resto (cliente, integração, robôs que não abordam quem
+// já fechou). Fechou é o que o closer fez na call; se já é VENDA depende do
+// pagamento (abaixo). Use esta só pra classificar o desfecho de uma call.
+export const isClosedLead = (product, lead) => isWonLead(product, lead) && !isTrialLead(lead);
+
+// ── A venda só conta depois do primeiro pagamento, no dia dele ──────────────
+// Decisão do Leo em 10/12/2026 ("pode deixar a regra de venda igual nos
+// dois"): a mesma regra do CRM novo (ADR 0038 de lá, pedido do yudi em
+// 02/12/2026). Lá o ganho que ainda não pagou fica fora do vendido, dos
+// contratos, do placar e do funil, e a venda entra no dia do 1º pagamento;
+// aqui a venda entrava no ganho, e os dois CRMs mostravam vendido e placar
+// diferentes pro mesmo mês (e a folha sai do placar daqui).
+//
+// - Liga por PRODUTO: `product.paymentRuleSince` (ISO) é o corte. O ganho de
+//   antes dele conta como sempre contou, no dia do ganho, pago ou não (lá o
+//   corte é 02/12/2026 16:52:40 de Brasília, o fim do deploy da regra). Sem o
+//   campo, o produto segue a regra de sempre: a UniqueKids não está no CRM
+//   novo, então ninguém avisaria o pagamento dela. Apagar o campo desliga a
+//   regra sem deploy.
+// - O 1º pagamento é `lead.firstPaidAt` (ISO), gravado pelo CRM novo: o Link
+//   de pagamento pago mais antigo do Deal ou o dia de "Pagamento registrado
+//   em", o que vier antes. É de lá porque só lá o pagamento do Link sabe de
+//   qual negócio é; o espelho do MP daqui chega sem lead.
+// - Negócio extra (upsell, renovação, reativação) segue contando no ganho: lá
+//   ele não é Deal com Link, então o aviso de pagamento nunca chegaria.
+const paymentRuleSinceOf = (product) => {
+  const t = Date.parse(product?.paymentRuleSince || "");
+  return Number.isFinite(t) ? t : null;
+};
+export const firstPaidAtOf = (lead) => String(lead?.firstPaidAt || "");
+// Este ganho só vira venda com pagamento? (regra ligada no produto, venda
+// nova, ganho de depois do corte)
+export function needsPayment(product, lead) {
+  const since = paymentRuleSinceOf(product);
+  if (since == null || !lead) return false;
+  if (lead.dealType && lead.dealType !== "nova_venda") return false;
+  const won = Date.parse(wonAtOf(lead));
+  return Number.isFinite(won) && won >= since;
+}
+// Ganho de depois do corte que ainda não pagou: fechou, mas não é venda.
+export const isAwaitingPayment = (product, lead) => isClosedLead(product, lead) && needsPayment(product, lead) && !firstPaidAtOf(lead);
+
+// A VENDA que conta em meta, placar, remuneração e relatórios: o fechamento
+// que já é dinheiro (o de antes do corte, ou o de depois com o 1º pagamento).
+export const isSoldLead = (product, lead) => isClosedLead(product, lead) && (!needsPayment(product, lead) || !!firstPaidAtOf(lead));
 
 // Etapa que fica DEPOIS do ganho no funil (entrega, CS). Estar nela significa
 // que a venda já aconteceu, mesmo sem `customerId` — é o caso do card que o
@@ -182,6 +224,14 @@ export function isPostSaleStage(product, stageName) {
 // antigo, sem carimbo, que ainda está parado no Ganho.
 export function wonAtOf(lead) {
   return lead?.wonAt || lead?.stageSince || "";
+}
+
+// QUANDO a venda CONTA: o dia do ganho, ou o dia do 1º pagamento quando o
+// ganho pede pagamento ("" = ainda não é venda). Use esta em tudo que data
+// venda em janela (placar, meta, histórico); `wonAtOf` segue sendo o dia do
+// fechamento (começo da assinatura, fim do teste, corte da regra).
+export function soldAtOf(product, lead) {
+  return needsPayment(product, lead) ? firstPaidAtOf(lead) : wonAtOf(lead);
 }
 
 export function isLoss(product, stageName) {

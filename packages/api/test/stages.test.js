@@ -180,3 +180,46 @@ test("isWonLead: na ordem nova, card na entrega conta mesmo sem customerId", () 
   ] };
   assert.equal(isWonLead(antigo, { stage: "Integração" }), false);
 });
+
+// ── A venda só conta depois do primeiro pagamento (10/12/2026) ───────────────
+test("regra do pagamento: liga por produto; o ganho de depois do corte só é venda com o 1º pagamento, no dia dele", async () => {
+  const { isClosedLead, isSoldLead, isAwaitingPayment, needsPayment, soldAtOf, wonAtOf } = await import("../src/crm/stages.js");
+  const funnel = [{ stage: "Novo lead", kind: "novo" }, { stage: "Ganho", kind: "ganho" }, { stage: "Integração", kind: "integracao" }];
+  const semRegra = { id: "uniquekids", funnel };
+  const comRegra = { id: "leverads", funnel, paymentRuleSince: "2026-12-02T19:52:40.000Z" };
+  const antes = { id: "a", stage: "Integração", customerId: "c1", wonAt: "2026-12-02T15:00:00.000Z" };
+  const depois = { id: "b", stage: "Ganho", customerId: "c2", wonAt: "2026-12-03T14:00:00.000Z" };
+  const pago = { ...depois, id: "c", firstPaidAt: "2026-12-05T13:10:00.000Z" };
+
+  // produto sem a regra: tudo como sempre (ganhou, é venda, no dia do ganho)
+  for (const l of [antes, depois, pago]) {
+    assert.equal(needsPayment(semRegra, l), false);
+    assert.equal(isSoldLead(semRegra, l), true);
+    assert.equal(soldAtOf(semRegra, l), wonAtOf(l));
+  }
+  // produto com a regra: o ganho de antes do corte conta no dia do ganho, pago ou não
+  assert.equal(needsPayment(comRegra, antes), false);
+  assert.equal(isSoldLead(comRegra, antes), true);
+  assert.equal(soldAtOf(comRegra, antes), "2026-12-02T15:00:00.000Z");
+  // o de depois do corte sem pagamento fechou, mas ainda não é venda
+  assert.equal(isClosedLead(comRegra, depois), true, "fechou: o desfecho da call não muda");
+  assert.equal(isSoldLead(comRegra, depois), false);
+  assert.equal(isAwaitingPayment(comRegra, depois), true);
+  assert.equal(soldAtOf(comRegra, depois), "");
+  // com o 1º pagamento é venda, no dia do pagamento
+  assert.equal(isSoldLead(comRegra, pago), true);
+  assert.equal(isAwaitingPayment(comRegra, pago), false);
+  assert.equal(soldAtOf(comRegra, pago), "2026-12-05T13:10:00.000Z");
+  // negócio extra (upsell, renovação) não é Deal com Link no CRM novo: segue contando no ganho
+  const upsell = { id: "u", stage: "Ganho", customerId: "c9", dealType: "upsell", wonAt: "2026-12-04T10:00:00.000Z" };
+  assert.equal(needsPayment(comRegra, upsell), false);
+  assert.equal(isSoldLead(comRegra, upsell), true);
+  // lead legado sem carimbo nenhum não cai na regra
+  assert.equal(isSoldLead(comRegra, { id: "l", stage: "Ganho", customerId: "c0" }), true);
+  // teste grátis não é venda nem fechamento, com ou sem a regra
+  const teste = { ...pago, id: "t", planClosed: "teste" };
+  assert.equal(isClosedLead(comRegra, teste), false);
+  assert.equal(isSoldLead(comRegra, teste), false);
+  // corte inválido no produto = regra desligada
+  assert.equal(isSoldLead({ id: "x", funnel, paymentRuleSince: "ontem" }, depois), true);
+});

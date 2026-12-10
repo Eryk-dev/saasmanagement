@@ -5,7 +5,7 @@ import { api } from "../lib/api.js";
 import { useData } from "../data.jsx";
 import { Card } from "../components/viz.jsx";
 import { EmptyState, Avatar } from "../atoms.jsx";
-import { stageKind, isRealLead, isSoldLead, wonAtOf, openStages } from "../lib/funnel.js";
+import { stageKind, isRealLead, isSoldLead, soldAtOf, openStages } from "../lib/funnel.js";
 import { bizDay } from "../lib/format.js";
 import { canSeeScreen, userById, displayName } from "../lib/users.js";
 import { levelLabel } from "../lib/levels.js";
@@ -895,7 +895,7 @@ function VendasCard({ leads, invoices, product, customers, onNav, onOpenLead, ex
   };
   const todas = useMemo(() => {
     const doLead = (leads || []).filter((l) => isSoldLead(product, l)).map((l) => ({
-      id: `l_${l.id}`, lead: l, tier: leadTier(l), at: wonAtOf(l), amount: l.amount, who: l.closer || l.owner || "",
+      id: `l_${l.id}`, lead: l, tier: leadTier(l), at: soldAtOf(product, l), amount: l.amount, who: l.closer || l.owner || "",
       cliente: nomeDoCadastro(l.customerId) || String(l.company || l.name || "").trim() || "cliente sem nome",
       // O produto do fechamento (dealItems/dealProduct, o que o gate de Ganho
       // grava); sem ele, a oferta que estava na mesa. Ler só a proposta
