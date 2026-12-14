@@ -431,6 +431,38 @@ export function registerFormRoutes(app, repo, opts = {}) {
     return out;
   });
 
+  // HISTÓRICO PRO CRM LEVER (Leo, 14/12/2026). O CRM novo assumiu os formulários
+  // na Virada e a análise de lá começava do zero: os envios antigos só existem
+  // lá como nota no Deal e os passos do funil nunca foram copiados. A carga de
+  // lá lê DAQUI, um formulário e uma janela curta por vez: formulário e período
+  // vão pro Postgres (form_events é a maior tabela do cockpit) e só saem as
+  // chaves que a carga usa, sem `ua`. Só leitura; como todo /api, pede a chave
+  // mestre ou sessão (os envios levam as respostas do lead).
+  const HISTORY_MAX_MS = 8 * 86_400_000;
+  const HISTORY_FIELDS = {
+    events: ["session", "event", "key", "variant", "pain", "utm", "createdAt"],
+    submissions: ["lead", "answers", "utm", "variant", "pain", "internal", "createdAt"],
+  };
+  app.get("/api/forms/:id/history", async (req, reply) => {
+    const form = await repo.get("forms", req.params.id);
+    if (!form) return reply.code(404).send({ error: "Not found" });
+    const kind = String(req.query.kind || "");
+    const since = String(req.query.since || "");
+    const until = String(req.query.until || "");
+    if (!HISTORY_FIELDS[kind]) return reply.code(400).send({ error: "kind deve ser events ou submissions" });
+    const from = Date.parse(since), to = Date.parse(until);
+    // ISO completo em UTC: a comparação no Postgres é de TEXTO (json->>'createdAt').
+    const iso = (v, ms) => Number.isFinite(ms) && new Date(ms).toISOString() === v;
+    if (!iso(since, from) || !iso(until, to) || to <= from) return reply.code(400).send({ error: "since e until em ISO (UTC), com until depois de since" });
+    if (to - from > HISTORY_MAX_MS) return reply.code(400).send({ error: "janela de no máximo 8 dias" });
+    const rows = await repo.listWhere(
+      kind === "events" ? "form_events" : "form_submissions",
+      { form: form.id, createdAt: { gte: since, lt: until } },
+      { fields: HISTORY_FIELDS[kind] },
+    );
+    return { form: form.id, kind, since, until, rows };
+  });
+
   // Funil agregado de UM form na janela [since, until] (ISO). `product`,
   // `leadsById` e `activities` podem vir prontos de quem agrega vários forms
   // (/api/forms/funnels); sem eles, lê do banco.
