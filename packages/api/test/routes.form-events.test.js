@@ -446,3 +446,38 @@ test("eventos com source fb/ig/an agrupam como meta + placement na quebra origin
   assert.equal(an.views, 1);
   await app.close();
 });
+
+// Histórico pro CRM Lever (14/12/2026): GET /api/forms/:id/history devolve os
+// passos do funil ou os envios de UM formulário numa janela curta, só com as
+// chaves que a carga de lá usa.
+test("GET /api/forms/:id/history: eventos e envios do formulário na janela, sem ua, com a janela conferida", async () => {
+  const { app, repo } = await buildApp();
+  const at = (d) => `2026-11-${d}T12:00:00.000Z`;
+  await repo.create("form_events", { id: "fe_1", form: "fo_test", saas: "leverads", session: "s1", event: "view", key: "", pain: "B", utm: { source: "meta" }, ua: "Mozilla", createdAt: at("03") });
+  await repo.create("form_events", { id: "fe_2", form: "fo_test", saas: "leverads", session: "s1", event: "step", key: "niche", ua: "Mozilla", createdAt: at("04") });
+  await repo.create("form_events", { id: "fe_3", form: "fo_test", saas: "leverads", session: "s2", event: "view", key: "", ua: "Mozilla", createdAt: at("20") }); // fora da janela
+  await repo.create("form_events", { id: "fe_4", form: "fo_draft", saas: "leverads", session: "s3", event: "view", key: "", createdAt: at("03") }); // outro formulário
+  await repo.create("form_submissions", { id: "fs_1", form: "fo_test", saas: "leverads", lead: "ld_1", answers: { nome: "Maria" }, utm: { campaign: "123" }, ua: "Mozilla", createdAt: at("05") });
+  const get = (qs, id = "fo_test") => app.inject({ method: "GET", url: `/api/forms/${id}/history?${qs}` });
+  const janela = "since=2026-11-01T00:00:00.000Z&until=2026-11-08T00:00:00.000Z";
+
+  const events = (await get(`kind=events&${janela}`)).json();
+  assert.equal(events.form, "fo_test");
+  assert.deepEqual(events.rows.map((r) => r.id), ["fe_1", "fe_2"]);
+  assert.deepEqual(events.rows[0], { id: "fe_1", session: "s1", event: "view", key: "", variant: null, pain: "B", utm: { source: "meta" }, createdAt: at("03") });
+  assert.ok(events.rows.every((r) => !("ua" in r)));
+
+  const subs = (await get(`kind=submissions&${janela}`)).json();
+  assert.deepEqual(subs.rows, [{ id: "fs_1", lead: "ld_1", answers: { nome: "Maria" }, utm: { campaign: "123" }, variant: null, pain: null, internal: null, createdAt: at("05") }]);
+
+  // o fim da janela é exclusivo: duas janelas seguidas nunca repetem uma linha
+  assert.deepEqual((await get("kind=events&since=2026-11-04T12:00:00.000Z&until=2026-11-05T00:00:00.000Z")).json().rows.map((r) => r.id), ["fe_2"]);
+  assert.deepEqual((await get("kind=events&since=2026-11-03T00:00:00.000Z&until=2026-11-04T12:00:00.000Z")).json().rows.map((r) => r.id), ["fe_1"]);
+
+  assert.equal((await get(`kind=tudo&${janela}`)).statusCode, 400);
+  assert.equal((await get("kind=events&since=2026-11-01&until=2026-11-08")).statusCode, 400); // precisa do ISO completo
+  assert.equal((await get("kind=events&since=2026-11-08T00:00:00.000Z&until=2026-11-01T00:00:00.000Z")).statusCode, 400);
+  assert.equal((await get("kind=events&since=2026-11-01T00:00:00.000Z&until=2026-11-20T00:00:00.000Z")).statusCode, 400); // mais de 8 dias
+  assert.equal((await get(`kind=events&${janela}`, "fo_nada")).statusCode, 404);
+  await app.close();
+});
